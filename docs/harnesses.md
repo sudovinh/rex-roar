@@ -1,0 +1,141 @@
+# Supported agents
+
+rex-roar has no code for any one agent. It shows whatever Rex knows, and Rex knows what
+an agent tells it with the
+[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+(OSC 7501).
+
+Most agents report on their own and need no setup. For one that doesn't, call
+[`bin/roar-status`](../bin/roar-status) from its hooks.
+
+## Check an agent
+
+Run the agent in a Rex pane and give it something to do. From another pane:
+
+```sh
+rex block call -b <pane label or ID> program_status
+```
+
+A record with a `state` means rex-roar shows it. `{"records":[]}` means the agent isn't
+reporting.
+
+## Context size
+
+The menu shows how full an agent's context window is, when it can find out.
+
+For Claude Code the app reads it from the agent's own files in `~/.claude`, so there is
+nothing to set up. Any other agent can report it from a hook or status line script, as any
+short text:
+
+```sh
+~/.config/rex/rex-roar/bin/roar-status context "62%"
+~/.config/rex/rex-roar/bin/roar-status context "84k of 200k"
+```
+
+This sends a child record named `context` beside the agent's status. A reported value
+wins over one read from files. I haven't run this against a live agent yet.
+
+An agent can also send it itself: `ESC ] 7501 ; state=idle:id=context:msg=<base64> ESC \`.
+
+## Agents that report on their own
+
+"Seen" means it showed up in rex-roar. "Upstream" means the agent's own changelog, docs or
+source says it reports, and nobody has tried it with rex-roar yet.
+
+| Agent | Status | Notes |
+| --- | --- | --- |
+| Claude Code | Seen | 2.1.295 and later. |
+| Pi | Seen | 1.1.0 and later. "Working" is often missing because of a Rex bug. |
+| Codex CLI | Upstream | |
+| OpenCode | Upstream | Reports working, blocked and idle. No finished or failed yet. |
+| oh-my-pi | Upstream | Same missing "working" as Pi. |
+| Crush | Upstream | |
+| Goose | Upstream | |
+| GitHub Copilot CLI | Upstream | 1.0.107 and later. |
+| Grok Build | Upstream | 1.0.52 and later. |
+| Hermes Agent | Upstream | |
+| Kiro CLI | Upstream | 2.32.0 and later. |
+| Qwen Code | Upstream | Ink UI only. |
+
+Tried one? Change its status to "Seen" in a pull request.
+
+## Agents that need hooks
+
+These don't report, as far as their docs and source show. The examples below follow each
+agent's documented hook format but have **not been run**. If you get one working, please
+fix it here.
+
+`roar-status` is in the plugin's folder, beside your Rex `init.lua`. The examples assume
+`~/.config/rex/rex-roar/bin/roar-status`.
+
+### Gemini CLI
+
+`~/.gemini/settings.json` ([hook docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/index.md)):
+
+```json
+{
+  "hooks": {
+    "BeforeAgent": [
+      { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status working --app gemini" }] }
+    ],
+    "Notification": [
+      { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status blocked --kind permission --app gemini" }] }
+    ],
+    "AfterAgent": [
+      { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status done --app gemini" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status clear" }] }
+    ]
+  }
+}
+```
+
+No hook fires on a question or an error.
+
+### Factory Droid
+
+`~/.factory/hooks.json` ([hook docs](https://docs.factory.ai/cli/configuration/hooks-guide.md)):
+
+```json
+{
+  "UserPromptSubmit": [
+    { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status working --app droid" }] }
+  ],
+  "Notification": [
+    { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status blocked --app droid" }] }
+  ],
+  "Stop": [
+    { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status done --app droid" }] }
+  ],
+  "SessionEnd": [
+    { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status clear" }] }
+  ]
+}
+```
+
+`Notification` also fires when Droid has sat idle for a minute, which will show as blocked.
+
+### Aider
+
+Aider has one hook, run when it finishes a reply and waits for you
+([docs](https://aider.chat/docs/usage/notifications.html)). So it can show finished, and
+nothing else:
+
+```sh
+aider --notifications-command "$HOME/.config/rex/rex-roar/bin/roar-status done --app aider"
+```
+
+### Amp
+
+Amp has TypeScript plugins rather than shell hooks, with `agent.start` and `agent.end`
+events ([docs](https://ampcode.com/docs/plugin-api)). Nobody has written one for this yet.
+
+## Anything else
+
+Wrap the command. This shows working and then finished or failed, but not blocked:
+
+```sh
+roar-status working --app mytool
+mytool "$@" && roar-status done --app mytool || roar-status error --app mytool
+```
