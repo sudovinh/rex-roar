@@ -43,7 +43,8 @@ To see a status without an agent, run this in any Rex terminal:
 printf '\033]7501;state=blocked:kind=question:app=test\033\\'; sleep 20
 ```
 
-To refresh the icon in the README after changing how it is drawn, run `make icon`.
+After changing how Rex is drawn, run `make icon` and `make gifs` to redraw the README's
+pictures. The app draws them itself; nothing is recorded from the screen.
 
 To release, set `M.version` in `lua/rex-roar/init.lua`, rename `## Unreleased` in
 `CHANGELOG.md` to `## X.Y.Z - <date>`, then push a `vX.Y.Z` tag.

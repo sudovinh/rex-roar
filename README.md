@@ -16,7 +16,9 @@
   <a href="docs/README.md">Docs</a>
 </p>
 
----
+<p align="center">
+  <img src="assets/showcase.gif" width="720" alt="Rex in each mood: idle, working, finished and blocked">
+</p>
 
 A pixel-art Rex sits in your menu bar, in the bar's own colour like a system icon, and a
 small sign beside it shows what your agents are doing. Click an agent in its menu, or on its banner, to go to that pane.
@@ -54,10 +56,10 @@ curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/uninstall.sh
 
 | Rex | Meaning |
 | --- | --- |
-| Dimmed, asleep or blinking | Nothing is running. |
-| Walking or thinking, with a blue speech bubble | An agent is working. |
-| Cheering, with a green check and a count | An agent finished and you haven't looked. |
-| Roaring or jumping, with a blinking orange dot and a count | An agent is blocked or failed. |
+| <img src="assets/blocked.gif" width="110" alt="blocked"> | An agent is blocked or failed. Roaring or jumping, with a blinking orange dot and a count. |
+| <img src="assets/finished.gif" width="110" alt="finished"> | An agent finished and you haven't looked. Cheering, with a green check and a count. |
+| <img src="assets/working.gif" width="110" alt="working"> | An agent is working. Walking or thinking, with a blue speech bubble. |
+| <img src="assets/idle.gif" width="110" alt="idle"> | Nothing is running. Dimmed, asleep or blinking. |
 
 The menu lists each agent by session and task. Click one to go to its pane. Going to a
 finished or failed agent clears it from the count. A blocked one stays until you answer it.
@@ -79,6 +81,15 @@ claude-code · Needs permission · 3m · ~/code/homelab (main) · 146k context
 
 A detail the agent doesn't give is left out.
 
+## It goes hunting
+
+<img src="assets/hunt.gif" width="720" alt="Rex hops out of its slot, chases a bug along the menu bar, eats it and walks home">
+
+Turn on **Hunt When Idle** in the menu and, when no agent needs you, Rex grows legs, hops
+out of its slot and hunts bugs, mice and chicks along your menu bar. The prey bolts when
+Rex gets close. Rex hurries past the notch, and runs home when an agent needs you or when
+you click it. It is off by default.
+
 ## Options
 
 All of these are in the menu.
@@ -89,7 +100,7 @@ All of these are in the menu.
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
 | **Size** | Small, Medium, Large or Extra Large. It shrinks to fit if your menu bar is too short. |
 | **Animate** | Off holds Rex still, so only its sign and count change. macOS Reduce Motion does the same. |
-| **Hunt When Idle** | Off by default. When no agent needs you, Rex grows legs, hops out of its slot and hunts bugs, mice and chicks along the menu bar. It runs home when an agent needs you, or when you click it. |
+| **Hunt When Idle** | Off by default. Lets Rex [go hunting](#it-goes-hunting) along the menu bar. |
 | **Launch at Login** | Starts rex-roar when you log in. |
 | **Mark All as Seen** | Clears finished and failed agents from the count. |
 | **Test Roar** | Plays the blocked animation for a few seconds, with the sound and a sample banner if those are on. |
@@ -143,7 +154,8 @@ from its critter (MIT). If you only use Claude Code, or
 run it outside Rex, use Nudge Lamp.
 
 The sprite and the app icon are pixel-art drawings made from the logo in your installed
-Rex app. The icon above is the one picture of it kept in this repo. Rex and its logo
+Rex app. The icon and the animations in `assets/` are the only pictures of it kept in
+this repo. Rex and its logo
 belong to Superlogical, and this project is not affiliated with them.
 
 ## License

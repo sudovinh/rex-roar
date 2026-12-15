@@ -23,7 +23,8 @@ then [docs/how-it-works.md](docs/how-it-works.md).
 - Don't run `install.sh`, `uninstall.sh` or `rex config reload` against the user's real
   config. The tests use throwaway folders.
 - Don't add Rex's artwork to the repo. The sprite is sampled from the installed Rex app.
-  `assets/icon.png`, our own pixel-art icon, is the one picture kept here.
+  `assets/` holds our own pixel-art icon and animations, drawn by `make icon` and
+  `make gifs`. Nothing else goes there.
 - Keep docs short and plain.
 
 ## Adding support for an agent

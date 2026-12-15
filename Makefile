@@ -1,4 +1,4 @@
-.PHONY: help build app run icon test test-app test-install lint fmt check clean
+.PHONY: help build app run icon gifs test test-app test-install lint fmt check clean
 .DEFAULT_GOAL := help
 
 help: ## List the targets
@@ -17,6 +17,9 @@ icon: app ## Redraw assets/icon.png for the README
 	rm -rf .build/icon.iconset
 	".build/Rex Roar.app/Contents/MacOS/RexRoar" --icon .build/icon.iconset
 	cp .build/icon.iconset/icon_256x256.png assets/icon.png
+
+gifs: app ## Redraw the README animations in assets/
+	".build/Rex Roar.app/Contents/MacOS/RexRoar" --gifs assets
 
 test: ## Run the Lua specs
 	busted

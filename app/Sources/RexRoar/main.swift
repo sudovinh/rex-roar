@@ -510,6 +510,12 @@ if CommandLine.arguments.contains("--details") {
     exit(0)
 }
 
+// `RexRoar --gifs DIR` writes the README's animations and exits.
+if let flag = CommandLine.arguments.firstIndex(of: "--gifs"), CommandLine.arguments.count > flag + 1 {
+    try Critter(glyph: rexGlyph()).writeGifs(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
+    exit(0)
+}
+
 // `RexRoar --icon Out.iconset` writes the app icon at every size macOS wants and exits.
 // scripts/build-app.sh turns the folder into AppIcon.icns.
 if let flag = CommandLine.arguments.firstIndex(of: "--icon"), CommandLine.arguments.count > flag + 1 {
