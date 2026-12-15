@@ -15,7 +15,8 @@ make run        # build .build/Rex Roar.app and open it
 Layout:
 
 - `lua/rex-roar/status.lua` reads every terminal's status from Rex.
-- `lua/rex-roar/feed.lua` is the script the app runs with `rex do --all`.
+- `lua/rex-roar/feed.lua` is the script the app runs with `rex do --all`. The app runs
+  the copy in its bundle, so run `make app` after changing the Lua.
 - `lua/rex-roar/init.lua` defines the palette actions.
 - `bin/roar-status` sends a status to Rex from an agent's hooks.
 - `app/` is the Swift package: `RexRoarCore` (decoding and mood, tested) and `RexRoar`
@@ -46,5 +47,20 @@ printf '\033]7501;state=blocked:kind=question:app=test\033\\'; sleep 20
 After changing how Rex is drawn, run `make icon` and `make gifs` to redraw the README's
 pictures. The app draws them itself; nothing is recorded from the screen.
 
-To release, set `M.version` in `lua/rex-roar/init.lua`, rename `## Unreleased` in
-`CHANGELOG.md` to `## X.Y.Z - <date>`, then push a `vX.Y.Z` tag.
+## Releases
+
+Every pull request runs CI: lint, the format check, the Lua specs, the script tests and
+the Swift tests. When CI passes on `main`, the Release workflow sets `M.version`, tags the
+commit and publishes a GitHub release with notes made from the merged pull requests.
+
+A label on the pull request picks the size of the release:
+
+| Label | Use it for | 0.1.4 becomes |
+| --- | --- | --- |
+| none | A fix or a small change | 0.1.5 |
+| `minor` | A new feature or option | 0.2.0 |
+| `major` | A change that breaks a config, an action name or the install | 1.0.0 |
+| `skip-release` | Docs, tests or CI only | no tag |
+
+A push straight to `main` counts as a patch. The workflow pushes a `Release X.Y.Z` commit
+to `main`, so a branch rule that blocks pushes has to let GitHub Actions through.

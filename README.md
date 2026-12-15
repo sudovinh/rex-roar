@@ -52,6 +52,24 @@ The first launch offers to turn on banners. To remove everything:
 curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/uninstall.sh | sh
 ```
 
+### Manual setup
+
+If you load plugins with Amber or lazy.rex, or keep the plugin somewhere else, clone the
+repo where Rex can `require` it and add this to `init.lua`:
+
+```lua
+local ok, roar = pcall(require, "rex-roar")
+if ok then
+  roar.setup()
+end
+```
+
+Then build the app from the clone:
+
+```sh
+sh scripts/build-app.sh ~/Applications && open ~/Applications/"Rex Roar.app"
+```
+
 ## What you see
 
 | Rex | Meaning |

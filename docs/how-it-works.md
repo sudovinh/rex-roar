@@ -11,6 +11,10 @@ agent ──OSC 7501──▶ Rex ──▶ feed.lua (rex do --all) ──JSON l
    prints every terminal's status as one JSON line.
 4. The app decodes the line and redraws. Nothing is polled.
 
+The app runs the copy of `feed.lua` and `status.lua` inside its bundle, so a change to
+the Lua shows only after the app is rebuilt. Set `REX_ROAR_FEED` to a `feed.lua` path to
+run another copy.
+
 ## The feed
 
 `status.lua` walks every session and block, asks each terminal for `program_status`, and
@@ -57,7 +61,7 @@ next status change.
 ## Seen
 
 Rex does not clear `done` when you look at a pane, so the app keeps its own list. A row's
-key is `block_id|state|updated_at`. Going to an agent from the menu, a banner or
+key is `block_id|state|updated_at`. An entry is dropped when its terminal reports again. Going to an agent from the menu, a banner or
 `roar_next` marks it seen, and so does **Mark All as Seen**. A seen `done` or `error` row
 no longer counts. A `blocked` row always counts.
 
@@ -101,7 +105,7 @@ Everything is in the app's defaults, `com.sudovinh.rex-roar`.
 | `muted` | Sound is off. |
 | `noBanners` | Banners are off. |
 | `still` | Animate is off. |
-| `size` | Points per sprite pixel: 1, 1.5, 2 or 2.5. |
+| `size` | The size's name, such as `Medium`. |
 | `walks` | Hunt When Idle is on. |
 | `seen` | Keys of rows you have looked at. |
 | `setUp` | The first-run setup has been shown. |
