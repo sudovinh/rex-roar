@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: "5.1.5"
+
+      - uses: leafo/gh-actions-luarocks@v5
+
+      - name: Install rocks
+        run: |
+          luarocks install busted 2.3.0
+          luarocks install luacheck 1.2.0
+
+      - uses: JohnnyMorganz/stylua-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: "2.6.0"
+          args: --check .
+
+      - name: Lint
+        run: luacheck .
+
+      - name: Test
+        run: busted
+
+      - name: Install scripts
+        run: |
+          shellcheck -S warning install.sh uninstall.sh spec/install_test.sh scripts/build-app.sh bin/roar-status spec/roar_status_test.sh
+          sh spec/install_test.sh
+          sh spec/roar_status_test.sh
+
+  app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test --package-path app
+
+      - name: Build the app
+        run: sh scripts/build-app.sh
