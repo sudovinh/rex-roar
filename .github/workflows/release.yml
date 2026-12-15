@@ -1,43 +1,74 @@
 name: Release
 
+# Tags main after CI passes on it. The merged pull request's label picks the size:
+# `major` (breaking), `minor` (new feature), no label (patch), `skip-release` (no tag).
 on:
-  push:
-    tags: ["v*"]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
+  pull-requests: read
+
+concurrency: release
 
 jobs:
   release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
-      - name: Check the tag matches the plugin version
+      - name: Pick the next version
+        id: next
         run: |
-          version=$(sed -n 's/^M.version = "\(.*\)"$/\1/p' lua/rex-roar/init.lua)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match M.version $version" >&2
-            exit 1
+          if [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "main has moved on; the run for the newer commit releases"
+            exit 0
           fi
-
-      - name: Take the notes from CHANGELOG.md
-        run: |
-          awk -v v="${GITHUB_REF_NAME#v}" '
-            /^## / { if (found) exit; found = ($2 == v); next }
-            found
-          ' CHANGELOG.md > notes.md
-          if ! grep -q . notes.md; then
-            echo "CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}" >&2
-            exit 1
+          if [ -n "$(git tag --points-at HEAD)" ]; then
+            echo "this commit is already tagged"
+            exit 0
           fi
-
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME already exists"
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].labels[]?.name' || true)
+          bump="patch"
+          if printf '%s\n' "$labels" | grep -qx skip-release; then
+            echo "skip-release label; no tag"
+            exit 0
+          elif printf '%s\n' "$labels" | grep -qx major; then
+            bump=major
+          elif printf '%s\n' "$labels" | grep -qx minor; then
+            bump=minor
+          fi
+          last=$(git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1)
+          if [ -z "$last" ]; then
+            # The first release is whatever the plugin already says it is.
+            version=$(sed -n 's/^M.version = "\(.*\)"$/\1/p' lua/rex-roar/init.lua)
           else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+            version=$(sh scripts/next-version.sh "${last#v}" "$bump")
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set the version, tag and release
+        if: steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          sed -i "s/^M.version = \".*\"$/M.version = \"$VERSION\"/" lua/rex-roar/init.lua
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qam "Release $VERSION"
+            git push origin HEAD:main
+          fi
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes

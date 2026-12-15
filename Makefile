@@ -27,14 +27,15 @@ test: ## Run the Lua specs
 test-app: ## Run the Swift tests
 	swift test --package-path app
 
-test-install: ## Run the install and roar-status script tests
+test-install: ## Run the shell script tests
 	sh spec/install_test.sh
 	sh spec/roar_status_test.sh
+	sh spec/next_version_test.sh
 
 lint: ## Lint Lua and shell, check Lua formatting
 	luacheck .
 	stylua --check .
-	shellcheck -S warning install.sh uninstall.sh spec/install_test.sh scripts/build-app.sh bin/roar-status spec/roar_status_test.sh
+	shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status spec/*.sh
 
 fmt: ## Format Lua
 	stylua .

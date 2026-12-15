@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -38,9 +39,10 @@ jobs:
 
       - name: Install scripts
         run: |
-          shellcheck -S warning install.sh uninstall.sh spec/install_test.sh scripts/build-app.sh bin/roar-status spec/roar_status_test.sh
+          shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status spec/*.sh
           sh spec/install_test.sh
           sh spec/roar_status_test.sh
+          sh spec/next_version_test.sh
 
   app:
     runs-on: macos-15
