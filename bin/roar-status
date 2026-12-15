@@ -1,0 +1,67 @@
+#!/bin/sh
+# Report a status to Rex for an agent that doesn't report one itself. Call it from the
+# agent's hooks:
+#   roar-status working
+#   roar-status blocked --kind permission "Wants to run rm -rf build"
+#   roar-status done "Tests pass"
+#   roar-status context "62%"
+# States: idle, working, blocked, done, error, clear. Kinds: permission, question, auth.
+# `context` reports how full the agent's context window is, as any short text.
+# Writes the Program Status escape sequence (OSC 7501) to the terminal the agent runs in.
+set -eu
+
+usage() {
+  echo "usage: roar-status STATE [--kind KIND] [--app NAME] [MESSAGE]" >&2
+  echo "       roar-status context TEXT" >&2
+  exit 2
+}
+
+STATE=
+KIND=
+APP=${ROAR_APP:-}
+MSG=
+ID=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --kind) [ $# -ge 2 ] || usage; KIND=$2; shift 2 ;;
+    --app) [ $# -ge 2 ] || usage; APP=$2; shift 2 ;;
+    -h | --help) usage ;;
+    *)
+      if [ -z "$STATE" ]; then STATE=$1; else MSG=${MSG:+$MSG }$1; fi
+      shift
+      ;;
+  esac
+done
+
+# Context size goes in a child record, so it sits beside the agent's status.
+if [ "$STATE" = context ]; then
+  [ -n "$MSG" ] || usage
+  STATE=idle
+  KIND=
+  ID=context
+fi
+
+case $STATE in
+  idle | working | blocked | done | error | clear) ;;
+  *) usage ;;
+esac
+
+OUT="state=$STATE${ID:+:id=$ID}"
+case $KIND in
+  permission | question | auth) [ "$STATE" = blocked ] && OUT="$OUT:kind=$KIND" ;;
+  "") ;;
+  *) usage ;;
+esac
+# Rex ignores an app name with other characters, so leave it out rather than lose the report.
+case $APP in
+  "" | *[!A-Za-z0-9_.+-]*) ;;
+  *) OUT="$OUT:app=$APP" ;;
+esac
+if [ -n "$MSG" ]; then
+  OUT="$OUT:msg=$(printf '%s' "$MSG" | base64 | tr -d '\n')"
+fi
+
+# A hook's stdout is usually captured by the agent, so write to the terminal itself.
+# Outside a terminal there is nowhere to report, and a hook must not fail because of it.
+TTY=${ROAR_TTY:-/dev/tty}
+{ printf '\033]7501;%s\033\\' "$OUT" >"$TTY"; } 2>/dev/null || true
