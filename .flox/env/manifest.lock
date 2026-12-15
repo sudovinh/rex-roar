@@ -1,0 +1,389 @@
+{
+  "lockfile-version": 1,
+  "manifest": {
+    "schema-version": "1.18.0",
+    "install": {
+      "busted": {
+        "pkg-path": "lua51Packages.busted"
+      },
+      "luacheck": {
+        "pkg-path": "lua51Packages.luacheck"
+      },
+      "shellcheck": {
+        "pkg-path": "shellcheck"
+      },
+      "stylua": {
+        "pkg-path": "stylua"
+      }
+    },
+    "options": {}
+  },
+  "packages": [
+    {
+      "attr_path": "lua51Packages.busted",
+      "broken": false,
+      "derivation": "/nix/store/rqxxpasafhjn68lf3nvbiydyzb25ycyb-lua5.1-busted-2.3.0-1.drv",
+      "description": "Elegant Lua unit testing",
+      "install_id": "busted",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "lua5.1-busted-2.3.0-1",
+      "pname": "busted",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T05:50:39.389062Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.3.0-1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/qnn0nm6wq0mpvmx67g1xcwyqrw6zl3lq-lua5.1-busted-2.3.0-1"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "lua51Packages.busted",
+      "broken": false,
+      "derivation": "/nix/store/idls36cwgrnasz9xijga09r97dizmdw5-lua5.1-busted-2.3.0-1.drv",
+      "description": "Elegant Lua unit testing",
+      "install_id": "busted",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "lua5.1-busted-2.3.0-1",
+      "pname": "busted",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:18:08.797692Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.3.0-1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/l4b2kj9sw9lslja2y2ag6izisas9x0nw-lua5.1-busted-2.3.0-1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "lua51Packages.busted",
+      "broken": false,
+      "derivation": "/nix/store/nyb217zfj6a4ywa614d3ldmpb1avf41c-lua5.1-busted-2.3.0-1.drv",
+      "description": "Elegant Lua unit testing",
+      "install_id": "busted",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "lua5.1-busted-2.3.0-1",
+      "pname": "busted",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:48:24.163143Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.3.0-1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/7ks2nl24s1qam5l561805q2f1r5g2lv5-lua5.1-busted-2.3.0-1"
+      },
+      "system": "x86_64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "lua51Packages.luacheck",
+      "broken": false,
+      "derivation": "/nix/store/0lgz7bzc1vn9sg0wfhhi8ki9wwhxvymc-lua5.1-luacheck-1.2.0-1.drv",
+      "description": "A static analyzer and a linter for Lua",
+      "install_id": "luacheck",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "lua5.1-luacheck-1.2.0-1",
+      "pname": "luacheck",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T05:50:39.389352Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.2.0-1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/wv3f5ynsyqqzdn8x0xfwwn8n8hzx97gy-lua5.1-luacheck-1.2.0-1"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "lua51Packages.luacheck",
+      "broken": false,
+      "derivation": "/nix/store/zbsz7b4rd3w038bigrld8xa6jaik9wk4-lua5.1-luacheck-1.2.0-1.drv",
+      "description": "A static analyzer and a linter for Lua",
+      "install_id": "luacheck",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "lua5.1-luacheck-1.2.0-1",
+      "pname": "luacheck",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:18:08.797990Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.2.0-1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/0yvsvsr81baxy3mrx9v5c7g7ynnpsmmx-lua5.1-luacheck-1.2.0-1"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "lua51Packages.luacheck",
+      "broken": false,
+      "derivation": "/nix/store/f9ychflwabfcyp6clwsjbj4pbh4j5dsm-lua5.1-luacheck-1.2.0-1.drv",
+      "description": "A static analyzer and a linter for Lua",
+      "install_id": "luacheck",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "lua5.1-luacheck-1.2.0-1",
+      "pname": "luacheck",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:48:24.163460Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.2.0-1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/dlwk96rw6xjlxb65gv745bi7nda89pw0-lua5.1-luacheck-1.2.0-1"
+      },
+      "system": "x86_64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "shellcheck",
+      "broken": false,
+      "derivation": "/nix/store/04rj55mg7i0f00qp36ciq9gha6yfdbar-shellcheck-0.11.0.drv",
+      "description": "Shell script analysis tool",
+      "install_id": "shellcheck",
+      "license": "GPL-3.0-only",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "shellcheck-0.11.0",
+      "pname": "shellcheck",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T05:50:39.670148Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.11.0",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "doc",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/sihjwn7vn5yna7myjwy6wv5i5layh5yj-shellcheck-0.11.0-bin",
+        "doc": "/nix/store/r8cn339ylxjqarrlnfb6iqx6yc687h3s-shellcheck-0.11.0-doc",
+        "man": "/nix/store/vfs486mq7p9z8d6mpgn26hzcw3k3cmc0-shellcheck-0.11.0-man",
+        "out": "/nix/store/rzj6gl65kw43zjw5vz6ymyy0qxdh6bg9-shellcheck-0.11.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "shellcheck",
+      "broken": false,
+      "derivation": "/nix/store/w64zfy6wxwfvidb0xckpc7isgxm82z2k-shellcheck-0.11.0.drv",
+      "description": "Shell script analysis tool",
+      "install_id": "shellcheck",
+      "license": "GPL-3.0-only",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "shellcheck-0.11.0",
+      "pname": "shellcheck",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:18:09.094598Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.11.0",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "doc",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/65j4jcir8yz3yrvk7zkp108vs284c9qf-shellcheck-0.11.0-bin",
+        "doc": "/nix/store/v8aq37fm0qnx2z4v0dz15xcs083sikdw-shellcheck-0.11.0-doc",
+        "man": "/nix/store/7xhg16iv5f4p5nvc6ajkj15yhz4f1ziq-shellcheck-0.11.0-man",
+        "out": "/nix/store/r8p9lkj19j3zi33bms6x51sml43jblyv-shellcheck-0.11.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "shellcheck",
+      "broken": false,
+      "derivation": "/nix/store/813mvq9z3670g1q6pwxq0lfvxc0v8x0x-shellcheck-0.11.0.drv",
+      "description": "Shell script analysis tool",
+      "install_id": "shellcheck",
+      "license": "GPL-3.0-only",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "shellcheck-0.11.0",
+      "pname": "shellcheck",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:48:24.504521Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.11.0",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "doc",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/gm8jkqq246ryz3zdpwkyz6z4rk6wf63a-shellcheck-0.11.0-bin",
+        "doc": "/nix/store/b86v3dddfh6aibljwl087w3wmmgf6pbf-shellcheck-0.11.0-doc",
+        "man": "/nix/store/zmpnhl0xjpjfczwkf2g563rp04y089z3-shellcheck-0.11.0-man",
+        "out": "/nix/store/yy40mfb4ac47ga63r015yfx2l2dxaxap-shellcheck-0.11.0"
+      },
+      "system": "x86_64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "stylua",
+      "broken": false,
+      "derivation": "/nix/store/d6rfigj0m1mk88n8wrcv8cqslagf694g-stylua-2.6.0.drv",
+      "description": "Opinionated Lua code formatter",
+      "install_id": "stylua",
+      "license": "MPL-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "stylua-2.6.0",
+      "pname": "stylua",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T05:50:39.676557Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.6.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/nsqrdz2n50xwxlgw6li7dz5ivmkhsby9-stylua-2.6.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "stylua",
+      "broken": false,
+      "derivation": "/nix/store/5dlf9w2mjq61qlik1fkn06hh8242iq7c-stylua-2.6.0.drv",
+      "description": "Opinionated Lua code formatter",
+      "install_id": "stylua",
+      "license": "MPL-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "stylua-2.6.0",
+      "pname": "stylua",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:18:09.098815Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.6.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/pdr9knkw7c07969kd08hp1n6ajnyxiyg-stylua-2.6.0"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "stylua",
+      "broken": false,
+      "derivation": "/nix/store/z8cbigpagvavk7x5hjbbb8mvhpbcmqc4-stylua-2.6.0.drv",
+      "description": "Opinionated Lua code formatter",
+      "install_id": "stylua",
+      "license": "MPL-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "name": "stylua-2.6.0",
+      "pname": "stylua",
+      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev_count": 1139489,
+      "rev_date": "2026-12-09T18:26:48Z",
+      "scrape_date": "2026-12-12T06:48:24.508937Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "2.6.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/gl9wjqgyjca24klc3jv9jrfc4xxkdk7h-stylua-2.6.0"
+      },
+      "system": "x86_64-linux",
+      "group": "toplevel",
+      "priority": 5
+    }
+  ]
+}

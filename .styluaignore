@@ -1,0 +1,6 @@
+.lua/
+.luarocks/
+.install/
+.build/
+app/
+.flox/

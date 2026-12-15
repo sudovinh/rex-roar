@@ -1,0 +1,7 @@
+schema-version = "1.18.0"
+
+[install]
+shellcheck.pkg-path = "shellcheck"
+stylua.pkg-path = "stylua"
+busted.pkg-path = "lua51Packages.busted"
+luacheck.pkg-path = "lua51Packages.luacheck"

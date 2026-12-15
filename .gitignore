@@ -1,0 +1,6 @@
+/tmp/
+.DS_Store
+.lua/
+.luarocks/
+.install/
+.build/
