@@ -26,6 +26,38 @@ public struct Row: Decodable, Equatable {
     public var key: String { "\(block_id)|\(state)|\(updated_at ?? "")" }
 }
 
+extension Row {
+    enum CodingKeys: String, CodingKey {
+        case session_id, session, block_id, window_id, label, state, kind, app, msg, updated_at
+        case cwd, title, pid, progress, context
+    }
+
+    /// Only the ids and the state are needed. Any other field that is missing or has the
+    /// wrong type is left out, so an odd detail can't lose a blocked agent.
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        func extra<T: Decodable>(_ key: CodingKeys) -> T? { (try? box.decodeIfPresent(T.self, forKey: key)) ?? nil }
+        self.init(
+            session_id: try box.decode(String.self, forKey: .session_id), session: extra(.session),
+            block_id: try box.decode(String.self, forKey: .block_id), window_id: extra(.window_id),
+            label: extra(.label), state: try box.decode(String.self, forKey: .state), kind: extra(.kind),
+            app: extra(.app), msg: extra(.msg), updated_at: extra(.updated_at), cwd: extra(.cwd),
+            title: extra(.title), pid: extra(.pid), progress: extra(.progress), context: extra(.context))
+    }
+}
+
+/// `seen` without the reports that a terminal has since replaced. A terminal missing from
+/// `rows` keeps its entry: one unreadable moment must not make it news again. Past 500
+/// entries, only what is listed now is kept.
+public func pruned(_ seen: Set<String>, rows: [Row]) -> Set<String> {
+    let current = Dictionary(rows.map { ($0.block_id, $0.key) }, uniquingKeysWith: { first, _ in first })
+    let kept = seen.filter { key in
+        guard let block = key.split(separator: "|", maxSplits: 1).first, let now = current[String(block)] else { return true }
+        return now == key
+    }
+    return kept.count > 500 ? kept.intersection(current.values) : kept
+}
+
 public enum Mood: Equatable { case idle, working, done, blocked }
 
 public struct Summary: Equatable {

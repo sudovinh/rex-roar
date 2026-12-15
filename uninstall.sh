@@ -88,6 +88,9 @@ fi
 if [ -d "$DEST/.git" ] && [ -n "$(git -C "$DEST" status --porcelain 2>/dev/null)" ]; then
   ask_no "$DEST has local changes. Delete it anyway?" || die "$DEST has local changes; nothing was changed"
 fi
+if [ -d "$DEST/.git" ] && { [ -n "$(git -C "$DEST" log --branches --not --remotes --oneline -n 1 2>/dev/null)" ] || [ -n "$(git -C "$DEST" stash list 2>/dev/null)" ]; }; then
+  ask_no "$DEST has commits or stashes that aren't pushed. Delete it anyway?" || die "$DEST has unpushed work; nothing was changed"
+fi
 
 BACKUP=
 if [ -f "$INIT" ] && grep -qF -e "$BEGIN_MARK" "$INIT"; then
@@ -105,7 +108,11 @@ if [ -f "$INIT" ] && grep -qF -e "$BEGIN_MARK" "$INIT"; then
     index($0, b) == 1 { skip = 1; next }
     skip && index($0, e) == 1 { skip = 0; next }
     !skip { print }
-  ' "$BACKUP" >"$INIT"
+  ' "$BACKUP" >"$INIT" || {
+    # Written in place so a symlinked init.lua stays a symlink; put it back if that failed.
+    cp -p "$BACKUP" "$INIT"
+    die "could not rewrite $INIT; restored it from $BACKUP"
+  }
   say "Removed the setup block from $INIT"
   if ! check_config; then
     rex config check "$INIT" >&2 || true
@@ -146,6 +153,7 @@ else
   say "Run 'rex config reload' to apply it."
 fi
 say "Done. If Launch at Login was on, remove Rex Roar under System Settings > Login Items."
+say "If you added roar-status hooks to an agent's settings, remove those too."
 }
 
 main "$@"

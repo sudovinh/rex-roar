@@ -8,13 +8,23 @@ local function emit()
   io.stdout:flush()
 end
 
--- Status changes arrive in bursts; one snapshot after the burst is enough.
+-- Status changes arrive in bursts; one snapshot after the burst is enough. A burst that
+-- never pauses still gets one within a second.
 local pending
+local bumps = 0
 local function changed()
   if pending then
+    if bumps >= 4 then
+      return
+    end
     pending:cancel()
+    bumps = bumps + 1
   end
-  pending = rex.after(0.2, emit)
+  pending = rex.after(0.2, function()
+    pending = nil
+    bumps = 0
+    emit()
+  end)
 end
 
 for _, event in ipairs({

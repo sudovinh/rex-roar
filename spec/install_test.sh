@@ -29,6 +29,8 @@ FAILS=0
 pass() { printf 'ok   %s\n' "$1"; }
 fail() {
   printf 'FAIL %s\n' "$1"
+  # What the last install or uninstall printed, to see why.
+  [ ! -s "$TMP/out" ] || sed 's/^/     | /' "$TMP/out"
   FAILS=$((FAILS + 1))
 }
 expect() { # NAME COMMAND...
@@ -39,11 +41,10 @@ expect() { # NAME COMMAND...
 blocks() { grep -c '^-- rex-roar:begin' "$1" || true; }
 install() { "$SH" "$ROOT/install.sh" --yes --no-reload --no-app "$@" </dev/null >"$TMP/out" 2>&1; }
 uninstall() { "$SH" "$ROOT/uninstall.sh" --yes --no-reload "$@" </dev/null >"$TMP/out" 2>&1; }
-show() { sed 's/^/     | /' "$TMP/out"; }
 
 # Fresh install: creates init.lua with one block and the clone.
 export REX_CONFIG="$TMP/a/init.lua"
-expect "fresh install" install || show
+expect "fresh install" install
 expect "init.lua created with one block" [ "$(blocks "$REX_CONFIG")" = 1 ]
 expect "clone created" [ -f "$TMP/a/rex-roar/lua/rex-roar/init.lua" ]
 expect "clone at the latest tag" [ "$(git -C "$TMP/a/rex-roar" describe --tags --exact-match 2>/dev/null)" = v0.0.1 ]
@@ -54,7 +55,7 @@ fi
 
 # Re-run after a new release: moves to it, no second block.
 g tag v0.0.2
-expect "re-run" install || show
+expect "re-run" install
 expect "re-run says updating" grep -q '^Updating' "$TMP/out"
 expect "clone moved to the new tag" [ "$(git -C "$TMP/a/rex-roar" describe --tags --exact-match 2>/dev/null)" = v0.0.2 ]
 expect "still one block" [ "$(blocks "$REX_CONFIG")" = 1 ]
@@ -63,7 +64,7 @@ expect "still one block" [ "$(blocks "$REX_CONFIG")" = 1 ]
 echo '-- rc' >>"$R/init.lua"
 g commit --quiet -am rc
 g tag v0.0.3-rc1
-expect "re-run with a release candidate" install || show
+expect "re-run with a release candidate" install
 expect "release candidate skipped" [ "$(git -C "$TMP/a/rex-roar" describe --tags --exact-match 2>/dev/null)" = v0.0.2 ]
 
 # Local changes in the clone stop an update.
@@ -75,7 +76,7 @@ git -C "$TMP/a/rex-roar" checkout --quiet -- init.lua
 # Uninstall: removes block, clone and app.
 mkdir -p "$REX_ROAR_APPS/Rex Roar.app"
 printf 'rex.bind("cmd+shift+9", "roar_next")\n' >>"$REX_CONFIG"
-expect "uninstall" uninstall || show
+expect "uninstall" uninstall
 expect "block removed" [ "$(blocks "$REX_CONFIG")" = 0 ]
 expect "other lines kept" grep -q 'cmd+shift+9' "$REX_CONFIG"
 expect "clone removed" [ ! -e "$TMP/a/rex-roar" ]
@@ -91,7 +92,7 @@ if ok then
   roar.setup()
 end
 EOF
-expect "install over hand-written pcall" install || show
+expect "install over hand-written pcall" install
 expect "no block added" [ "$(blocks "$REX_CONFIG")" = 0 ]
 expect "clone created" [ -d "$TMP/b/rex-roar/.git" ]
 expect "uninstall refuses hand-written require" sh -c '! $SH "$1/uninstall.sh" --yes --no-reload </dev/null >/dev/null 2>&1' _ "$ROOT"
@@ -104,7 +105,7 @@ git clone --quiet "$R" "$TMP/c/rex-roar"
 printf 'require "rex-roar".setup({})\n' >"$REX_CONFIG"
 echo '-- three' >>"$R/init.lua"
 g commit --quiet -am three
-expect "install over hand clone" install || show
+expect "install over hand clone" install
 expect "branch kept" sh -c 'git -C "$1" symbolic-ref -q HEAD >/dev/null' _ "$TMP/c/rex-roar"
 expect "branch pulled" [ "$(git -C "$TMP/c/rex-roar" rev-parse HEAD)" = "$(g rev-parse main)" ]
 expect "no block added" [ "$(blocks "$REX_CONFIG")" = 0 ]
@@ -113,7 +114,7 @@ expect "no block added" [ "$(blocks "$REX_CONFIG")" = 0 ]
 export REX_CONFIG="$TMP/d/init.lua"
 mkdir -p "$TMP/d"
 printf -- '-- require("rex-roar")\n' >"$REX_CONFIG"
-expect "install with commented require" install || show
+expect "install with commented require" install
 expect "block added" [ "$(blocks "$REX_CONFIG")" = 1 ]
 
 # A folder that isn't our clone is left alone.
@@ -163,9 +164,11 @@ expect "fresh clone removed" [ ! -e "$TMP/h/rex-roar" ]
 # silently here (CI's sh is dash). setsid drops the controlling terminal.
 export REX_CONFIG="$TMP/i/init.lua"
 notty() { python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"; }
-expect "install with no terminal" notty "$SH" "$ROOT/install.sh" --no-reload --no-app </dev/null >"$TMP/out" 2>&1 || show
+install_notty() { notty "$SH" "$ROOT/install.sh" --no-reload --no-app </dev/null >"$TMP/out" 2>&1; }
+uninstall_notty() { notty "$SH" "$ROOT/uninstall.sh" --no-reload </dev/null >"$TMP/out" 2>&1; }
+expect "install with no terminal" install_notty
 expect "no terminal still adds the block" [ "$(blocks "$REX_CONFIG")" = 1 ]
-expect "uninstall with no terminal" notty "$SH" "$ROOT/uninstall.sh" --no-reload </dev/null >"$TMP/out" 2>&1 || show
+expect "uninstall with no terminal" uninstall_notty
 expect "no terminal removes the block" [ "$(blocks "$REX_CONFIG")" = 0 ]
 
 # The config parses but the plugin's actions never register (a broken release, hidden by

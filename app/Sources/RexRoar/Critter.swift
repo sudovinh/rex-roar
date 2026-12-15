@@ -6,11 +6,11 @@ import RexRoarCore
 // 8 frames a second, a few loops per mood, badges) is adapted from Nudge Lamp's critter:
 // https://github.com/yoshimoriryu/nudge-lamp (MIT, © yoshimoriryu).
 
-struct Pose {
-    enum Eyes { case open(dx: Int, dy: Int), closed, happy, wide }
+struct Pose: Equatable {
+    enum Eyes: Equatable { case open(dx: Int, dy: Int), closed, happy, wide }
     /// The mood is told by a small sign, never by the body's colour: a speech bubble while
     /// working, a check when done, a blinking dot when an agent needs you.
-    enum Badge { case bubble(dots: Int), check(up: Bool), signal(on: Bool) }
+    enum Badge: Equatable { case bubble(dots: Int), check(up: Bool), signal(on: Bool) }
     /// `body` is one colour, the menu bar's own, like a system icon. `logo` takes each
     /// pixel's colour from Rex's own logo; only the app icon uses it.
     enum Color { case body, logo }

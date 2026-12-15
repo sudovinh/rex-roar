@@ -79,13 +79,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     var retryDelay = 5.0
     /// The terminal Jump to Next Waiting last went to.
     var lastJump: String?
+    /// Jump to Next Waiting was asked for before the feed's first list, as happens when
+    /// the action has to launch the app.
+    var pendingNext = false
+    /// What macOS says: may this app show banners? Asked again each time the menu opens.
+    var bannersAllowed = false
+    /// The last frame drawn, so an unchanged one isn't drawn again.
+    var drawn: (pose: Pose, scale: CGFloat, look: NSAppearance.Name?)?
 
     /// Points per sprite pixel, as picked in the Size menu. Nudge Lamp's sizes.
     static let sizes: [(name: String, points: Double)] = [("Small", 1), ("Medium", 1.5), ("Large", 2), ("Extra Large", 2.5)]
-    var size: Double {
-        get { UserDefaults.standard.object(forKey: "size") as? Double ?? 1.5 }
+    /// Stored by name, so the points behind a name can change later.
+    var sizeName: String {
+        get { UserDefaults.standard.string(forKey: "size") ?? "Medium" }
         set { UserDefaults.standard.set(newValue, forKey: "size") }
     }
+    var size: Double { Self.sizes.first { $0.name == sizeName }?.points ?? 1.5 }
 
     var walks: Bool {
         get { UserDefaults.standard.bool(forKey: "walks") }
@@ -100,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ note: Notification) {
         walker.onClick = { [weak self] in self?.calledHome = true }
         UNUserNotificationCenter.current().delegate = self
+        checkBannerPermission()
         render(old: [])
         startFeed()
         if !UserDefaults.standard.bool(forKey: "setUp") { runSetup() }
@@ -154,13 +164,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func update(_ new: [Row], live: Bool = true) {
         let old = rows
         reported = new
-        // An empty list may only mean the feed stopped, so don't forget anything then.
-        if !new.isEmpty { seen.formIntersection(new.map(\.key)) }
+        let kept = pruned(seen, rows: new)
+        if kept != seen { seen = kept }
         rows = unseen(new, seen: seen)
         connected = live
         if live { retryDelay = 5 }
         render(old: old)
         primed = live
+        if live, pendingNext {
+            pendingNext = false
+            jumpToNext()
+        }
     }
 
     // MARK: Drawing
@@ -239,7 +253,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             preyWalker.hide()
         }
         // The body takes the menu bar's text colour, which changes with the bar's look.
-        item.button?.image = critter.image(pose, scale: scale, appearance: item.button?.effectiveAppearance)
+        let look = item.button?.effectiveAppearance
+        let name = look?.bestMatch(from: [.darkAqua, .aqua])
+        if drawn?.pose != pose || drawn?.scale != scale || drawn?.look != name {
+            item.button?.image = critter.image(pose, scale: scale, appearance: look)
+            drawn = (pose, scale, name)
+        }
     }
 
     // MARK: Banners
@@ -281,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
             DispatchQueue.main.async {
                 self.banners = true
+                self.bannersAllowed = granted
                 self.item.menu = self.menu()
                 if granted {
                     let content = UNMutableNotificationContent()
@@ -288,10 +308,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     content.body = "Banners like this appear when an agent needs you."
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "setup", content: content, trigger: nil))
                 }
-                let id = Bundle.main.bundleIdentifier ?? ""
-                if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") {
-                    NSWorkspace.shared.open(url)
-                }
+                self.openNotificationSettings()
+            }
+        }
+    }
+
+    func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Asks macOS whether banners are allowed, so the Banners switch can tell the truth.
+    func checkBannerPermission() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let allowed = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            DispatchQueue.main.async {
+                guard allowed != self.bannersAllowed else { return }
+                self.bannersAllowed = allowed
+                self.item.menu = self.menu()
             }
         }
     }
@@ -300,6 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// Times and context sizes move on while the menu is closed, so refill it as it opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        checkBannerPermission()
         let fresh = self.menu(detailed: true)
         menu.removeAllItems()
         for entry in fresh.items {
@@ -356,14 +393,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         sound.state = muted ? .off : .on
         let banner = menu.addItem(withTitle: "Banners", action: #selector(toggleBanners), keyEquivalent: "")
         banner.target = self
-        banner.state = banners ? .on : .off
+        banner.state = banners && bannersAllowed ? .on : .off
         let sizeItem = menu.addItem(withTitle: "Size", action: nil, keyEquivalent: "")
         sizeItem.submenu = NSMenu()
         for (index, choice) in Self.sizes.enumerated() {
             let entry = sizeItem.submenu!.addItem(withTitle: choice.name, action: #selector(pickSize), keyEquivalent: "")
             entry.target = self
             entry.tag = index
-            entry.state = choice.points == size ? .on : .off
+            entry.state = choice.name == sizeName ? .on : .off
         }
         let animate = menu.addItem(withTitle: "Animate", action: #selector(toggleAnimate), keyEquivalent: "")
         animate.target = self
@@ -410,13 +447,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         item.menu = menu()
     }
 
+    /// Turning it on asks macOS for permission, and opens Notifications settings if
+    /// macOS says no, since only the user can change that there.
     @objc func toggleBanners() {
-        banners.toggle()
-        item.menu = menu()
+        if banners && bannersAllowed {
+            banners = false
+            item.menu = menu()
+            return
+        }
+        banners = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+            DispatchQueue.main.async {
+                self.bannersAllowed = granted
+                self.item.menu = self.menu()
+                if !granted { self.openNotificationSettings() }
+            }
+        }
     }
 
     @objc func pickSize(_ sender: NSMenuItem) {
-        size = Self.sizes[sender.tag].points
+        sizeName = Self.sizes[sender.tag].name
         item.menu = menu()
     }
 
@@ -451,6 +501,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// `rexroar://next`, sent by the Roar: Jump to Next Waiting action.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard urls.contains(where: { $0.host == "next" }) else { return }
+        if connected { jumpToNext() } else { pendingNext = true }
+    }
+
+    func jumpToNext() {
         guard let row = nextWaiting(rows, after: lastJump) else { return NSSound.beep() }
         lastJump = row.block_id
         jump(to: row)

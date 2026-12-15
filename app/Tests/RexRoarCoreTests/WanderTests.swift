@@ -1,9 +1,21 @@
 import XCTest
 @testable import RexRoarCore
 
+/// The same numbers every run, so a failure can be repeated.
+struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 final class WanderTests: XCTestCase {
     let home = 900.0, range = 400.0...1000.0, stride = 3.0
-    var rng = SystemRandomNumberGenerator()
+    var rng = Seeded(state: 1)
 
     func step(_ w: inout Wander, mayWalk: Bool = true) -> Wander.Frame {
         w.step(home: home, range: range, stride: stride, mayWalk: mayWalk, using: &rng)

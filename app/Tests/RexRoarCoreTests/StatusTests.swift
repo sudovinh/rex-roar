@@ -66,8 +66,29 @@ final class StatusTests: XCTestCase {
     }
 
     func testABadRowDoesNotHideTheOthers() {
-        let line = #"{"rows":[{"session_id":"s","block_id":"b1","state":"blocked","progress":"half"},{"session_id":"s","block_id":"b2","state":"done","pid":7.0}]}"#
+        let line = #"{"rows":[{"session_id":"s","block_id":"b1"},{"session_id":"s","block_id":"b2","state":"done","pid":7.0}]}"#
         XCTAssertEqual(decodeRows(line)?.map(\.block_id), ["b2"])
+    }
+
+    func testAnOddDetailDoesNotLoseTheRow() {
+        let line = #"{"rows":[{"session_id":"s","block_id":"b1","state":"blocked","progress":"half","pid":3.5,"cwd":7,"title":"Fix"}]}"#
+        let row = decodeRows(line)?.first
+        XCTAssertEqual(row?.state, "blocked")
+        XCTAssertEqual(row?.title, "Fix")
+        XCTAssertNil(row?.progress)
+        XCTAssertNil(row?.pid)
+        XCTAssertNil(row?.cwd)
+    }
+
+    func testSeenSurvivesATerminalGoingMissingForAMoment() {
+        let list = rows("done", "done")
+        let seen: Set = [list[0].key, list[1].key]
+        XCTAssertEqual(pruned(seen, rows: [list[1]]), seen, "b0 is only missing")
+        var again = list[0]
+        again.updated_at = "later"
+        XCTAssertEqual(pruned(seen, rows: [again, list[1]]), [list[1].key], "b0 reported again")
+        let many = Set((0..<600).map { "x\($0)|done|t" })
+        XCTAssertEqual(pruned(many.union(seen), rows: list), seen)
     }
 
     func testNextWaitingGoesRoundThemAll() {

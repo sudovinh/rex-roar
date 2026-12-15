@@ -105,12 +105,12 @@ HAS_BLOCK=0
 [ -f "$INIT" ] && grep -qF -e "$BEGIN_MARK" "$INIT" && HAS_BLOCK=1
 if [ -n "$HAND" ]; then
   case $HAND in
-    *sudovinh/rex-roar*) die "init.lua loads rex-roar with a plugin manager (Amber or lazy.rex); update it there instead" ;;
+    *sudovinh/rex-roar*) die "init.lua loads rex-roar with a plugin manager (Amber or lazy.rex); update it there, then build the app with scripts/build-app.sh (see the README's Manual setup)" ;;
   esac
   if ! printf '%s\n' "$HAND" | grep -qE "[\"']rex-roar[\"']"; then
     say "init.lua already loads rex-roar from another folder:"
     say "$HAND"
-    die "update that clone with git pull instead"
+    die "update that clone with git pull, then build the app with its scripts/build-app.sh (see the README's Manual setup)"
   fi
 fi
 
@@ -123,6 +123,10 @@ latest_tag() { # DIR
 
 OLD_HEAD=
 CLONED=0
+# A run that stops before the config check has passed leaves nothing new behind.
+tmp=
+SETTLED=0
+trap '[ -z "$tmp" ] || rm -rf "$tmp"; [ "$SETTLED" = 1 ] || [ "$CLONED" = 0 ] || rm -rf "$DEST"' EXIT
 if [ -d "$DEST/.git" ]; then
   origin=$(git -C "$DEST" remote get-url origin 2>/dev/null || true)
   case $origin in
@@ -193,7 +197,7 @@ EOF
   say "Added the setup block to $INIT"
 else
   LOADS=0
-  say "Skipped init.lua. Add the setup block from the README by hand."
+  say "Skipped init.lua. Add the setup block from the README's Manual setup section by hand."
 fi
 
 if ! check_config || { [ "$LOADS" = 1 ] && ! plugin_loaded; }; then
@@ -212,6 +216,7 @@ if ! check_config || { [ "$LOADS" = 1 ] && ! plugin_loaded; }; then
   fi
   die "rex config check failed or rex-roar did not load after installing; nothing was kept"
 fi
+SETTLED=1
 
 if [ "$HAVE_REX" = 0 ]; then
   say "rex not found on PATH; run 'rex config reload' once it is."
@@ -234,6 +239,12 @@ else
   sh "$DEST/scripts/build-app.sh" "$APPS" >/dev/null 2>"$LOG" || die "the app did not build; see $LOG"
   rm -f "$LOG"
   pkill -f "$APPS/Rex Roar.app/Contents/MacOS/RexRoar" 2>/dev/null || true
+  # Wait for the old one to go, or `open` may only bring it to the front as it quits.
+  n=0
+  while pgrep -f "$APPS/Rex Roar.app/Contents/MacOS/RexRoar" >/dev/null 2>&1 && [ "$n" -lt 50 ]; do
+    sleep 0.1
+    n=$((n + 1))
+  done
   open "$APPS/Rex Roar.app"
   say "Done. Rex Roar is in your menu bar. Turn on Launch at Login from its menu."
 fi
