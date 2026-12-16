@@ -19,6 +19,8 @@ public struct Row: Decodable, Equatable {
     public var pid: Int?
     public var progress: Int?
     public var context: String?
+    /// True when it is the focused pane of its session's active tab.
+    public var focused: Bool?
 
     public var needsYou: Bool { state == "blocked" || state == "error" }
 
@@ -29,7 +31,7 @@ public struct Row: Decodable, Equatable {
 extension Row {
     enum CodingKeys: String, CodingKey {
         case session_id, session, block_id, window_id, label, state, kind, app, msg, updated_at
-        case cwd, title, pid, progress, context
+        case cwd, title, pid, progress, context, focused
     }
 
     /// Only the ids and the state are needed. Any other field that is missing or has the
@@ -42,8 +44,66 @@ extension Row {
             block_id: try box.decode(String.self, forKey: .block_id), window_id: extra(.window_id),
             label: extra(.label), state: try box.decode(String.self, forKey: .state), kind: extra(.kind),
             app: extra(.app), msg: extra(.msg), updated_at: extra(.updated_at), cwd: extra(.cwd),
-            title: extra(.title), pid: extra(.pid), progress: extra(.progress), context: extra(.context))
+            title: extra(.title), pid: extra(.pid), progress: extra(.progress), context: extra(.context),
+            focused: extra(.focused))
     }
+}
+
+/// The rows you are looking at: the focused pane of `session`, the one Rex shows in front.
+/// No session, or two sessions with that name, no rows.
+public func watched(_ rows: [Row], session: String?) -> [Row] {
+    guard let session else { return [] }
+    let named = rows.filter { $0.session == session }
+    guard Set(named.map(\.session_id)).count == 1 else { return [] }
+    return named.filter { $0.focused == true }
+}
+
+/// The session a Rex window shows. Its title is `tab - session`, or the session alone.
+/// The longest matching label wins, so a label with " - " in it still matches.
+/// Pass every session's name, not only those with agents, or a shorter one can match. A
+/// name used by two sessions can't be told apart, so it gives nil.
+public func sessionOnScreen(title: String, sessions: [String]) -> String? {
+    let best = sessions.filter { title == $0 || title.hasSuffix(" - \($0)") }.max { $0.count < $1.count }
+    guard let best, sessions.filter({ $0 == best }).count == 1 else { return nil }
+    return best
+}
+
+// MARK: Snooze
+
+/// Names a snooze. It holds while the terminal stays in this state, through new reports
+/// of the same state.
+public func snoozeKey(_ row: Row) -> String { "\(row.block_id)|\(row.state)" }
+
+private func isAsleep(_ row: Row, _ snoozes: [String: Date], _ now: Date) -> Bool {
+    snoozes[snoozeKey(row)].map { now < $0 } ?? false
+}
+
+/// The rows not snoozed right now.
+public func awake(_ rows: [Row], snoozes: [String: Date], now: Date) -> [Row] {
+    rows.filter { !isAsleep($0, snoozes, now) }
+}
+
+/// The rows snoozed right now.
+public func asleep(_ rows: [Row], snoozes: [String: Date], now: Date) -> [Row] {
+    rows.filter { isAsleep($0, snoozes, now) }
+}
+
+/// `snoozes` without the ones that are due or whose terminal has moved to another state.
+/// A terminal missing from `rows` keeps its snooze, as with `pruned`.
+public func liveSnoozes(_ snoozes: [String: Date], rows: [Row], now: Date) -> [String: Date] {
+    let current = Dictionary(rows.map { ($0.block_id, snoozeKey($0)) }, uniquingKeysWith: { first, _ in first })
+    return snoozes.filter { key, until in
+        guard now < until else { return false }
+        guard let block = key.split(separator: "|", maxSplits: 1).first, let latest = current[String(block)] else { return true }
+        return latest == key
+    }
+}
+
+/// 9 AM the next morning. Before 5 AM that is this morning, since you haven't slept yet.
+public func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
+    let hour = calendar.component(.hour, from: now)
+    let day = hour < 5 ? now : calendar.date(byAdding: .day, value: 1, to: now) ?? now
+    return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? now + 12 * 3600
 }
 
 /// `seen` without the reports that a terminal has since replaced. A terminal missing from
@@ -93,6 +153,23 @@ private struct Feed: Decodable {
 public func decodeRows(_ line: String) -> [Row]? {
     guard line.hasPrefix("{") else { return nil }
     return (try? JSONDecoder().decode(Feed.self, from: Data(line.utf8)))?.rows
+}
+
+/// Every session's name in one line of the feed, agents or not. Nil from a feed too old
+/// to send them.
+public func decodeSessions(_ line: String) -> [String]? {
+    struct Names: Decodable {
+        var sessions: [String]?
+        enum CodingKeys: CodingKey { case sessions }
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: CodingKeys.self)
+            guard box.contains(.sessions) else { return }
+            // Lua's empty list arrives as `{}`.
+            sessions = (try? box.decode([String].self, forKey: .sessions)) ?? []
+        }
+    }
+    guard line.hasPrefix("{") else { return nil }
+    return (try? JSONDecoder().decode(Names.self, from: Data(line.utf8)))?.sessions
 }
 
 /// The rows still worth showing once you have looked at the ones in `seen`. A finished or

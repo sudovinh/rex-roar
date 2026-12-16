@@ -100,6 +100,35 @@ describe("status.snapshot", function()
     assert.equal("done", rows[1].state)
   end)
 
+  it("marks the focused pane of each session's active tab", function()
+    local rex = helper.fake_rex({
+      {
+        id = "s1",
+        label = "work",
+        focused = "b2",
+        blocks = {
+          { id = "b1", records = { { state = "done" } } },
+          { id = "b2", records = { { state = "done" } } },
+        },
+      },
+      { id = "s2", label = "home", blocks = { { id = "b3", records = { { state = "done" } } } } },
+    })
+    local focused = {}
+    for _, row in ipairs(status.snapshot(rex)) do
+      focused[row.block_id] = row.focused
+    end
+    assert.same({ b2 = true }, focused)
+  end)
+
+  it("names every session, with agents or not", function()
+    local rex = helper.fake_rex({
+      { id = "s1", label = "work", blocks = { { id = "b1", records = { { state = "done" } } } } },
+      { id = "s2", label = "x - work", blocks = {} },
+    })
+    local _, sessions = status.snapshot(rex)
+    assert.same({ "work", "x - work" }, sessions)
+  end)
+
   it("returns nothing when the server has no sessions", function()
     assert.same({}, status.snapshot(helper.fake_rex({})))
   end)

@@ -28,6 +28,20 @@ local function blocks_of(rex, session_id)
   return ok and out and out.blocks or {}
 end
 
+-- The pane that gets typing in the session's active tab. Rex doesn't say which session
+-- its app shows, so each session has one.
+local function focused_of(rex, session_id)
+  local ok, view = pcall(rex.call, "session.view", { session_id = session_id })
+  if not (ok and view) then
+    return nil
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == view.active_window_id then
+      return w.focused_block_id
+    end
+  end
+end
+
 local function root(records)
   for _, r in ipairs(records or {}) do
     if r.id == nil or r.id == "" then
@@ -36,12 +50,15 @@ local function root(records)
   end
 end
 
--- One row per terminal whose root record is blocked, error, done or working.
+-- One row per terminal whose root record is blocked, error, done or working, then every
+-- session's name. The app matches Rex's window title against all of them.
 function M.snapshot(rex)
-  local rows = {}
+  local rows, names = {}, {}
   local ok, list = pcall(rex.call, "session.list")
   list = ok and list or {}
   for _, s in ipairs(list.sessions or {}) do
+    names[#names + 1] = s.label
+    local focused = focused_of(rex, s.session_id)
     for _, b in ipairs(blocks_of(rex, s.session_id)) do
       if b.creator_name == TERMINAL then
         local at = { session_id = s.session_id, block_id = b.block_id }
@@ -65,6 +82,7 @@ function M.snapshot(rex)
             context = context and context.msg,
             cwd = (ask(rex, "process", at).foreground or {}).cwd,
             title = ask(rex, "title", at).title,
+            focused = b.block_id == focused or nil,
           }
         end
       end
@@ -76,7 +94,7 @@ function M.snapshot(rex)
     end
     return a.block_id < b.block_id
   end)
-  return rows
+  return rows, names
 end
 
 return M

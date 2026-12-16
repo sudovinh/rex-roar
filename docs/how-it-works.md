@@ -6,10 +6,13 @@ agent ──OSC 7501──▶ Rex ──▶ feed.lua (rex do --all) ──JSON l
 
 1. An agent reports `working`, `blocked`, `done` or `error` to Rex with the
    [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status).
-2. The app starts `rex do feed.lua --all` and restarts it after 5 seconds if it exits.
-3. `feed.lua` listens for status, block and session events. 0.2 seconds after one, it
-   prints every terminal's status as one JSON line.
-4. The app decodes the line and redraws. Nothing is polled.
+2. The app starts `rex do feed.lua --all`. If it exits, the app starts it again after 5
+   seconds, doubling the wait up to a minute while it keeps failing.
+3. `feed.lua` listens for status, block, session and focus events. 0.2 seconds after one,
+   it prints every terminal's status, and every session's name, as one JSON line. A line
+   the same as the last isn't printed again.
+4. The app decodes the line and redraws. The feed isn't polled; Rex's window title is,
+   once a second, for Quiet While You Watch.
 
 The app runs the copy of `feed.lua` and `status.lua` inside its bundle, so a change to
 the Lua shows only after the app is rebuilt. Set `REX_ROAR_FEED` to a `feed.lua` path to
@@ -28,8 +31,8 @@ keeps the root record. One line looks like this:
 ```
 
 `cwd` is the foreground process's folder and `title` is the terminal's title. `context`
-is the message of a child record named `context`, if the agent sent one. Any of the last
-five can be missing.
+is the message of a child record named `context`, if the agent sent one. `focused` is
+true for the focused pane of the session's active tab. Any of the last six can be missing.
 
 Rows are sorted: blocked and failed first, then finished, then working.
 
@@ -65,7 +68,21 @@ key is `block_id|state|updated_at`. An entry is dropped when its terminal report
 `roar_next` marks it seen, and so does **Mark All as Seen**. A seen `done` or `error` row
 no longer counts. A `blocked` row always counts.
 
-The app can't tell when you switch to a pane inside Rex yourself.
+With **Quiet While You Watch** on, the pane you are looking at is seen as it happens: it
+makes no sound or banner, and a finished one leaves the count. The feed marks each
+session's focused pane (`focused`, from `session.view`). Rex doesn't say which session its
+app shows, so the app reads it from the title of Rex's front window, `tab - session`,
+with Accessibility permission, and matches it against every session's name. It checks
+the title once a second while Rex is in front. Nothing is marked without the permission,
+when the Mac is locked or has had no input for a minute, or when two sessions share the
+name on screen.
+
+## Snooze
+
+A snooze hides one row until a time. It is keyed by `block_id|state`, so it holds through
+new reports of the same state and ends when the agent moves to another one. A timer
+brings the row back when it is due, and it counts as news again, even if its feed has
+just reconnected. A working agent can't be snoozed.
 
 ## Sound and banners
 
@@ -108,4 +125,6 @@ Everything is in the app's defaults, `com.sudovinh.rex-roar`.
 | `size` | The size's name, such as `Medium`. |
 | `walks` | Hunt When Idle is on. |
 | `seen` | Keys of rows you have looked at. |
+| `snoozes` | When each snooze ends, by `block_id\|state`. |
+| `loudWhileWatching` | Quiet While You Watch is off. |
 | `setUp` | The first-run setup has been shown. |

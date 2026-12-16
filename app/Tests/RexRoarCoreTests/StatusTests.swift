@@ -100,6 +100,86 @@ final class StatusTests: XCTestCase {
         XCTAssertNil(nextWaiting(rows("working"), after: nil))
     }
 
+    func testDecodesWhetherThePaneHasFocus() {
+        let line = #"{"rows":[{"session_id":"s","block_id":"b1","state":"done","focused":true},{"session_id":"s","block_id":"b2","state":"done"}]}"#
+        XCTAssertEqual(decodeRows(line)?.map(\.focused), [true, nil])
+    }
+
+    func testYouWatchOnlyTheFocusedPaneOfTheSessionOnScreen() {
+        var list = rows("done", "blocked", "done", "done")
+        list[0].focused = true
+        list[1].focused = true
+        list[3].focused = true
+        list[3].session = "other"
+        XCTAssertEqual(watched(list, session: "s").map(\.block_id), ["b0", "b1"])
+        XCTAssertEqual(watched(list, session: nil), [], "Rex not in front, or its title unreadable")
+    }
+
+    func testTwoSessionsWithTheSameNameAreNotWatched() {
+        var list = rows("done", "done")
+        list[0].focused = true
+        list[1].focused = true
+        list[1].session_id = "s2"
+        XCTAssertEqual(watched(list, session: "s"), [], "can't tell which one Rex shows")
+    }
+
+    func testAnAmbiguousTitleShowsNoSession() {
+        XCTAssertEqual(sessionOnScreen(title: "Fix - x - work", sessions: ["work", "x - work"]), "x - work", "a session without agents still counts")
+        XCTAssertNil(sessionOnScreen(title: "Fix - work", sessions: ["work", "work"]))
+    }
+
+    func testReadsEverySessionNameFromTheFeed() {
+        XCTAssertEqual(decodeSessions(#"{"rows":{},"sessions":["a","b"]}"#), ["a", "b"])
+        XCTAssertEqual(decodeSessions(#"{"rows":{},"sessions":{}}"#), [], "Lua's empty list")
+        XCTAssertNil(decodeSessions(#"{"rows":{}}"#), "an older feed")
+    }
+
+    func testFindsTheSessionInRexsWindowTitle() {
+        let sessions = ["work", "my - work", "home"]
+        XCTAssertEqual(sessionOnScreen(title: "Fix login - work", sessions: sessions), "work")
+        XCTAssertEqual(sessionOnScreen(title: "Fix login - my - work", sessions: sessions), "my - work")
+        XCTAssertEqual(sessionOnScreen(title: "home", sessions: sessions), "home", "a window with no tab name")
+        XCTAssertNil(sessionOnScreen(title: "Settings", sessions: sessions))
+    }
+
+    func testASnoozedAgentIsHiddenUntilItIsDue() {
+        let list = rows("blocked", "done")
+        let now = Date(timeIntervalSince1970: 1000)
+        let snoozes = [snoozeKey(list[0]): now + 60]
+        XCTAssertEqual(awake(list, snoozes: snoozes, now: now).map(\.block_id), ["b1"])
+        XCTAssertEqual(asleep(list, snoozes: snoozes, now: now).map(\.block_id), ["b0"])
+        XCTAssertEqual(awake(list, snoozes: snoozes, now: now + 60).map(\.block_id), ["b0", "b1"])
+    }
+
+    func testASnoozeEndsWhenItIsDueOrTheAgentMovesOn() {
+        let list = rows("blocked", "done")
+        let now = Date(timeIntervalSince1970: 1000)
+        let snoozes = [snoozeKey(list[0]): now + 60, snoozeKey(list[1]): now - 1]
+        XCTAssertEqual(liveSnoozes(snoozes, rows: list, now: now), [snoozeKey(list[0]): now + 60])
+        var answered = list[0]
+        answered.state = "working"
+        XCTAssertEqual(liveSnoozes(snoozes, rows: [answered], now: now), [:], "b0 was answered")
+        XCTAssertEqual(liveSnoozes(snoozes, rows: [], now: now).count, 1, "b0 is only missing")
+    }
+
+    func testASnoozeOutlastsANewReportOfTheSameState() {
+        var row = rows("blocked")[0]
+        let now = Date(timeIntervalSince1970: 1000)
+        let snoozes = [snoozeKey(row): now + 60]
+        row.updated_at = "later"
+        XCTAssertEqual(asleep([row], snoozes: snoozes, now: now), [row])
+    }
+
+    func testTomorrowMorningIsNineTheNextDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let late = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 23, minute: 30))!
+        let early = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 2))!
+        let nine = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 9))!
+        XCTAssertEqual(tomorrowMorning(after: late, calendar: calendar), nine)
+        XCTAssertEqual(tomorrowMorning(after: early, calendar: calendar), nine, "after midnight, this morning")
+    }
+
     func testNothingIsIdle() {
         XCTAssertEqual(summarize([]), Summary(mood: .idle, count: 0))
     }

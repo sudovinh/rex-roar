@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import RexRoarCore
 import ServiceManagement
 import UserNotifications
@@ -42,7 +43,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     var seen = Set(UserDefaults.standard.stringArray(forKey: "seen") ?? []) {
         didSet { UserDefaults.standard.set(Array(seen), forKey: "seen") }
     }
+    /// Keys of the rows you are looking at in Rex right now. They make no sound or banner.
+    var looking = Set<String>()
+    /// When each snooze ends, by `snoozeKey`. Kept across restarts.
+    var snoozes: [String: Date] = (UserDefaults.standard.dictionary(forKey: "snoozes") as? [String: Double] ?? [:])
+        .mapValues(Date.init(timeIntervalSince1970:)) {
+        didSet { UserDefaults.standard.set(snoozes.mapValues(\.timeIntervalSince1970), forKey: "snoozes") }
+    }
+    /// The Rex session in front, when Quiet While You Watch can read it.
+    var onScreen: String?
+    /// Waiting rows hidden by a snooze.
+    var snoozed: [Row] = []
+    /// Fires when the next snooze ends.
+    var wakeTimer: Timer?
     var feed: Process?
+    /// Every session's name, agents or not, from the feed.
+    var localSessions: [String]?
     lazy var critter = Critter(glyph: rexGlyph())
     var animator = Animator()
     var mood = Mood.idle
@@ -101,6 +117,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         set { UserDefaults.standard.set(newValue, forKey: "walks") }
     }
 
+    /// On by default, but it does nothing until macOS lets the app read Rex's window title.
+    var quietWhileWatching: Bool {
+        get { !UserDefaults.standard.bool(forKey: "loudWhileWatching") }
+        set { UserDefaults.standard.set(!newValue, forKey: "loudWhileWatching") }
+    }
+
+    /// The session Rex shows, read from the title of its front window, while Rex is the
+    /// front app and someone is at the Mac. Needs Accessibility permission. Nil when any of
+    /// that is missing.
+    func rexSessionOnScreen() -> String? {
+        guard quietWhileWatching, AXIsProcessTrusted(),
+              let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == rexBundleID
+        else { return nil }
+        let anyInput = CGEventType(rawValue: ~0)!
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        guard present(idle: idle, locked: session?["CGSSessionScreenIsLocked"] as? Bool ?? false) else { return nil }
+        let app = AXUIElementCreateApplication(front.processIdentifier)
+        // Asked every second on the main thread: a hung Rex mustn't hang this app.
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        var title: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
+              let title = title as? String else { return nil }
+        // An older feed sends no session names: use the agents' sessions.
+        let names = localSessions ?? Array(Set(reported.compactMap(\.session)))
+        return sessionOnScreen(title: title, sessions: names)
+    }
+
     var muted: Bool {
         get { UserDefaults.standard.bool(forKey: "muted") }
         set { UserDefaults.standard.set(newValue, forKey: "muted") }
@@ -109,6 +156,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ note: Notification) {
         walker.onClick = { [weak self] in self?.calledHome = true }
         UNUserNotificationCenter.current().delegate = self
+        let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 1 Hour")
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "agent", actions: [snooze], intentIdentifiers: [])
+        ])
+        // Switching sessions inside Rex tells the server nothing, so look at Rex's title
+        // once a second. Moving focus within a session comes through the feed.
+        let watch = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, self.connected, self.rexSessionOnScreen() != self.onScreen else { return }
+            self.update(self.reported)
+        }
+        RunLoop.main.add(watch, forMode: .common)
         checkBannerPermission()
         render(old: [])
         startFeed()
@@ -139,7 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 let line = String(decoding: buffer[..<newline], as: UTF8.self)
                 buffer.removeSubrange(...newline)
                 guard let rows = decodeRows(line) else { continue }
-                DispatchQueue.main.async { self?.update(rows) }
+                let sessions = decodeSessions(line)
+                DispatchQueue.main.async { self?.update(rows, sessions: sessions) }
             }
         }
         process.terminationHandler = { [weak self] _ in
@@ -161,15 +220,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// `live` is false when the feed has stopped and the list is only being emptied.
-    func update(_ new: [Row], live: Bool = true) {
+    func update(_ new: [Row], sessions: [String]? = nil, live: Bool = true) {
         let old = rows
         reported = new
-        let kept = pruned(seen, rows: new)
+        if let sessions { localSessions = sessions }
+        if !live { localSessions = nil }
+        let now = Date()
+        // What you are looking at in Rex is seen as it happens.
+        onScreen = rexSessionOnScreen()
+        looking = Set(watched(new, session: onScreen).map(\.key))
+        let kept = pruned(seen, rows: new).union(looking)
         if kept != seen { seen = kept }
-        rows = unseen(new, seen: seen)
+        // A snooze that ran out is news, even in the feed's first list after a reconnect.
+        let woke = Set(snoozes.filter { $0.value <= now }.map(\.key))
+        let left = liveSnoozes(snoozes, rows: new, now: now)
+        if left != snoozes { snoozes = left }
+        let shown = unseen(new, seen: seen)
+        rows = awake(shown, snoozes: snoozes, now: now)
+        snoozed = asleep(shown, snoozes: snoozes, now: now)
+        scheduleWake()
         connected = live
         if live { retryDelay = 5 }
-        render(old: old)
+        render(old: old, woke: woke)
         primed = live
         if live, pendingNext {
             pendingNext = false
@@ -179,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     // MARK: Drawing
 
-    func render(old: [Row]) {
+    func render(old: [Row], woke: Set<String> = []) {
         guard let button = item.button else { return }
         let now = summarize(rows)
         mood = now.mood
@@ -187,7 +259,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         button.setAccessibilityLabel("Rex Roar: \(now.count) waiting")
         item.menu = menu()
 
-        let fresh = primed ? news(old: old, new: rows) : []
+        // A snoozed row that wakes up is news again. One you are looking at is not.
+        let latest = news(old: old, new: rows).filter { !looking.contains($0.key) }
+        let fresh = primed ? latest : latest.filter { woke.contains(snoozeKey($0)) }
         if fresh.contains(where: \.needsYou), !muted { NSSound(named: "Funk")?.play() }
         if banners { fresh.forEach(notify) }
         if frames == nil {
@@ -270,7 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let who = [row.session, row.app].compactMap { $0 }.joined(separator: " · ")
         content.title = row.state == "done" ? "\(who) finished" : row.state == "error" ? "\(who) failed" : "\(who) needs you"
         content.body = row.msg ?? ""
-        content.userInfo = ["block_id": row.block_id]
+        content.userInfo = ["block_id": row.block_id, "state": row.state]
+        content.categoryIdentifier = "agent"
         // One banner per terminal: a newer one replaces the last.
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: row.block_id, content: content, trigger: nil))
     }
@@ -280,9 +355,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     ) async -> UNNotificationPresentationOptions { [.banner, .list] }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let block = response.notification.request.content.userInfo["block_id"] as? String
+        let info = response.notification.request.content.userInfo
+        let block = info["block_id"] as? String, state = info["state"] as? String
+        let action = response.actionIdentifier
         await MainActor.run {
-            if let row = self.rows.first(where: { $0.block_id == block }) { self.jump(to: row) }
+            // Still listed, even if marked seen or snoozed since.
+            guard let row = self.reported.first(where: { $0.block_id == block }) else { return }
+            if action == "snooze" {
+                // Only what the banner was about: an agent that has moved on isn't snoozed.
+                if row.state == state { self.snooze(row, until: Date() + 3600) }
+            } else {
+                self.jump(to: row)
+            }
         }
     }
 
@@ -378,6 +462,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     entry.toolTip = [line, row.msg].compactMap { $0 }.joined(separator: "\n")
                 }
                 menu.addItem(entry)
+                // Holding Option turns the line into Snooze 1 Hour.
+                if row.state != "working" {
+                    let alt = NSMenuItem(title: "Snooze 1 Hour: \(entry.title)", action: #selector(snoozeFromMenu), keyEquivalent: "")
+                    alt.target = self
+                    alt.representedObject = row.block_id
+                    alt.tag = 1
+                    alt.isAlternate = true
+                    alt.keyEquivalentModifierMask = .option
+                    menu.addItem(alt)
+                }
+            }
+        }
+        if !snoozed.isEmpty {
+            menu.addItem(.sectionHeader(title: "Snoozed"))
+            for row in snoozed {
+                let entry = NSMenuItem(title: self.title(row), action: #selector(wakeAndJump), keyEquivalent: "")
+                entry.target = self
+                entry.representedObject = row.block_id
+                let line = snoozes[snoozeKey(row)].map { "Until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+                if #available(macOS 14.4, *) { entry.subtitle = line }
+                entry.toolTip = "\(line). Click to go to it now."
+                menu.addItem(entry)
+            }
+        }
+        let snoozable = rows.filter { $0.state != "working" }
+        if !snoozable.isEmpty {
+            menu.addItem(.separator())
+            let snooze = menu.addItem(withTitle: "Snooze", action: nil, keyEquivalent: "")
+            snooze.submenu = NSMenu()
+            for row in snoozable {
+                let agent = snooze.submenu!.addItem(withTitle: self.title(row), action: nil, keyEquivalent: "")
+                agent.submenu = NSMenu()
+                for (index, choice) in Self.snoozeChoices.enumerated() {
+                    let entry = agent.submenu!.addItem(withTitle: choice, action: #selector(snoozeFromMenu), keyEquivalent: "")
+                    entry.target = self
+                    entry.representedObject = row.block_id
+                    entry.tag = index
+                }
             }
         }
         if rows.contains(where: { $0.state == "done" || $0.state == "error" }) {
@@ -394,6 +516,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let banner = menu.addItem(withTitle: "Banners", action: #selector(toggleBanners), keyEquivalent: "")
         banner.target = self
         banner.state = banners && bannersAllowed ? .on : .off
+        let quiet = menu.addItem(withTitle: "Quiet While You Watch", action: #selector(toggleQuiet), keyEquivalent: "")
+        quiet.target = self
+        quiet.state = quietWhileWatching && AXIsProcessTrusted() ? .on : .off
+        quiet.toolTip = "No sound or banner for the pane you are looking at in Rex, and it clears from the count. Needs Accessibility permission to read which session Rex shows."
         let sizeItem = menu.addItem(withTitle: "Size", action: nil, keyEquivalent: "")
         sizeItem.submenu = NSMenu()
         for (index, choice) in Self.sizes.enumerated() {
@@ -465,6 +591,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    /// Turning it on asks macOS for Accessibility permission if the app doesn't have it.
+    @objc func toggleQuiet() {
+        if quietWhileWatching && AXIsProcessTrusted() {
+            quietWhileWatching = false
+        } else {
+            quietWhileWatching = true
+            let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+        }
+        item.menu = menu()
+    }
+
     @objc func pickSize(_ sender: NSMenuItem) {
         sizeName = Self.sizes[sender.tag].name
         item.menu = menu()
@@ -491,6 +629,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSSound.beep()
         }
         item.menu = menu()
+    }
+
+    static let snoozeChoices = ["15 Minutes", "1 Hour", "Until Tomorrow Morning"]
+
+    func snoozeEnd(_ choice: Int, now: Date = Date()) -> Date {
+        switch choice {
+        case 0: return now + 15 * 60
+        case 1: return now + 3600
+        default: return tomorrowMorning(after: now)
+        }
+    }
+
+    @objc func snoozeFromMenu(_ sender: NSMenuItem) {
+        guard let row = rows.first(where: { $0.block_id == sender.representedObject as? String }) else { return }
+        snooze(row, until: snoozeEnd(sender.tag))
+    }
+
+    /// Hides a waiting agent until `until`, or until it moves to another state.
+    func snooze(_ row: Row, until: Date) {
+        // A working agent isn't waiting on you.
+        guard row.state != "working" else { return }
+        snoozes[snoozeKey(row)] = until
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [row.block_id])
+        update(reported)
+    }
+
+    @objc func wakeAndJump(_ sender: NSMenuItem) {
+        guard let row = snoozed.first(where: { $0.block_id == sender.representedObject as? String }) else { return }
+        snoozes[snoozeKey(row)] = nil
+        jump(to: row)
+    }
+
+    /// Brings snoozed agents back when they are due, with a sound and a banner.
+    func scheduleWake(after delay: TimeInterval = 0) {
+        wakeTimer?.invalidate()
+        wakeTimer = nil
+        guard let soonest = snoozes.values.min() else { return }
+        let due = max(soonest, Date() + delay)
+        let timer = Timer(fire: max(due, Date()) + 0.5, interval: 0, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            // With no feed there is nothing to wake yet; the snooze stays due until there is.
+            self.connected ? self.update(self.reported) : self.scheduleWake(after: 5)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        wakeTimer = timer
     }
 
     @objc func markAllSeen() {

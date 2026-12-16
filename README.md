@@ -82,6 +82,11 @@ sh scripts/build-app.sh ~/Applications && open ~/Applications/"Rex Roar.app"
 The menu lists each agent by session and task. Click one to go to its pane. Going to a
 finished or failed agent clears it from the count. A blocked one stays until you answer it.
 
+**Snooze** hides a waiting agent for 15 minutes, an hour or until tomorrow morning. Hold
+Option on an agent to snooze it for an hour, or use the Snooze button on its banner. It
+comes back, with a sound and a banner, when time is up. If the agent moves on first, the
+snooze ends.
+
 Under each agent is a line of details:
 
 ```
@@ -115,6 +120,7 @@ All of these are in the menu.
 | Option | What it does |
 | --- | --- |
 | **Sound** | Plays a sound when an agent gets blocked or fails. |
+| **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and a finished one clears itself. Only while you are at the Mac. Needs Accessibility permission, which it asks for when you turn it on. |
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
 | **Size** | Small, Medium, Large or Extra Large. It shrinks to fit if your menu bar is too short. |
 | **Animate** | Off holds Rex still, so only its sign and count change. macOS Reduce Motion does the same. |
@@ -152,6 +158,8 @@ hook examples.
 - Only agents running inside Rex, on the local Rex server, are seen.
 - Clicking an agent in another session needs **Remote Control** turned on in Rex's
   settings. Without it, Rex comes to the front on the session it was showing.
+- Quiet While You Watch reads the session name from Rex's window title. macOS asks for
+  Accessibility again after each rebuild, since the app is signed ad hoc.
 - Pi often shows no "working" state because of an open Rex bug. Blocked and finished work.
 
 ## Docs

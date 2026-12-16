@@ -3,8 +3,17 @@
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\][^/\\]*$") or "."
 local status = dofile(dir .. "/status.lua")
 
+-- Focus moves often and mostly change nothing the app shows, so an unchanged list isn't
+-- printed again.
+local last
 local function emit()
-  io.stdout:write(rex.json.encode({ rows = status.snapshot(rex) }), "\n")
+  local rows, sessions = status.snapshot(rex)
+  local line = rex.json.encode({ rows = rows, sessions = sessions })
+  if line == last then
+    return
+  end
+  last = line
+  io.stdout:write(line, "\n")
   io.stdout:flush()
 end
 
@@ -33,6 +42,9 @@ for _, event in ipairs({
   "block_closed",
   "session_destroyed",
   "session_label_changed",
+  -- Focus moved to another pane or tab: the app clears what you are now looking at.
+  "session_view_changed",
+  "active_window_changed",
 }) do
   rex.on(event, changed)
 end
