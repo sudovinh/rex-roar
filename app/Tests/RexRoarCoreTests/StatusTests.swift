@@ -115,6 +115,14 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(watched(list, session: nil), [], "Rex not in front, or its title unreadable")
     }
 
+    func testOnlyThisMacsAgentsCanBeWatched() {
+        var list = rows("done", "done")
+        list[0].focused = true
+        list[1].focused = true
+        list[1].host = "studio"
+        XCTAssertEqual(watched(list, session: "s").map(\.block_id), ["b0"], "a remote session of the same name is not on screen")
+    }
+
     func testTwoSessionsWithTheSameNameAreNotWatched() {
         var list = rows("done", "done")
         list[0].focused = true
@@ -132,6 +140,16 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(decodeSessions(#"{"rows":{},"sessions":["a","b"]}"#), ["a", "b"])
         XCTAssertEqual(decodeSessions(#"{"rows":{},"sessions":{}}"#), [], "Lua's empty list")
         XCTAssertNil(decodeSessions(#"{"rows":{}}"#), "an older feed")
+    }
+
+    func testPicksThisMacsRexApp() throws {
+        let local = #"{"clients":[{"client_id":"c1","info":{"kind":"cli"},"principal":{"transport":"unix","pid":9}},{"client_id":"c2","info":{"kind":"app"},"principal":{"transport":"unix","pid":1797}},{"client_id":"c3","info":{"kind":"app"},"principal":{"transport":"unix","pid":42}}]}"#
+        XCTAssertEqual(appClient(Data(local.utf8), remote: false, rexPid: 1797), "c2")
+        XCTAssertNil(appClient(Data(local.utf8), remote: false, rexPid: nil), "two apps and no way to tell")
+        let remote = #"{"clients":[{"client_id":"own","info":{"kind":"app"},"principal":{"transport":"unix","pid":5}},{"client_id":"me","info":{"kind":"app"},"principal":{"transport":"ssh"}}]}"#
+        XCTAssertEqual(appClient(Data(remote.utf8), remote: true, rexPid: 1797), "me", "the remote Mac's own app is not ours")
+        let crowded = #"{"clients":[{"client_id":"me","info":{"kind":"app"},"principal":{"transport":"ssh"}},{"client_id":"ipad","info":{"kind":"app"},"principal":{"transport":"ssh"}}]}"#
+        XCTAssertNil(appClient(Data(crowded.utf8), remote: true, rexPid: 1797), "two remote apps: don't guess")
     }
 
     func testFindsTheSessionInRexsWindowTitle() {

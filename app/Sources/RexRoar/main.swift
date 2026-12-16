@@ -18,13 +18,14 @@ func findRex() -> URL? {
     return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }.map(URL.init(fileURLWithPath:))
 }
 
-/// Runs `rex` and returns what it printed, or nil when it failed.
+/// Runs `rex` and returns what it printed, or nil when it failed. `host` is a Rex host's
+/// label; nil is this Mac's server.
 @discardableResult
-func rex(_ args: [String]) -> Data? {
+func rex(_ args: [String], host: String? = nil) -> Data? {
     guard let rexURL = findRex() else { return nil }
     let process = Process()
     process.executableURL = rexURL
-    process.arguments = ["--autostart=false"] + args
+    process.arguments = ["--autostart=false"] + (host.map { ["-S", $0] } ?? []) + args
     let out = Pipe()
     process.standardOutput = out
     process.standardError = FileHandle.nullDevice
@@ -56,9 +57,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     var snoozed: [Row] = []
     /// Fires when the next snooze ends.
     var wakeTimer: Timer?
-    var feed: Process?
-    /// Every session's name, agents or not, from the feed.
+    /// One feed per server, keyed by host label, "" for this Mac.
+    var feeds: [String: Process] = [:]
+    /// The last list each feed printed.
+    var bySource: [String: [Row]] = [:]
+    /// Feeds that have printed a list since they started. A feed's first list was already
+    /// waiting, so it is not news.
+    var primedSources = Set<String>()
+    /// Seconds before each feed is started again. Doubles while it keeps failing.
+    var retryDelays: [String: Double] = [:]
+    /// Times each turn, so a quick finish can stay quiet.
+    var clock = TurnClock()
+    /// Every session's name on this Mac's server, agents or not, from the feed.
     var localSessions: [String]?
+    /// Terminals with a banner up. Their banner goes when they start working again.
+    var bannered = Set<String>()
+    /// The labels `rex hosts` listed last, for Settings → Remote Hosts.
+    var hostLabels: [String] = []
+    var peek: PeekPanel?
+    lazy var hotKey = HotKey { [weak self] in self?.jumpToNext() }
     lazy var critter = Critter(glyph: rexGlyph())
     var animator = Animator()
     var mood = Mood.idle
@@ -85,14 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         set { UserDefaults.standard.set(!newValue, forKey: "noBanners") }
     }
 
-    /// False until the feed's first list arrives. What was already waiting at launch is
-    /// not news, so it gets no sound or banner.
-    var primed = false
-    /// True once the feed has printed a list, false again when it stops. A stopped feed
-    /// must not look like "nothing is running".
-    var connected = false
-    /// Seconds before the feed is started again. Doubles while it keeps failing.
-    var retryDelay = 5.0
+    /// True once a feed has printed a list, false again when all have stopped. A stopped
+    /// feed must not look like "nothing is running".
+    var connected: Bool { !primedSources.isEmpty }
     /// The terminal Jump to Next Waiting last went to.
     var lastJump: String?
     /// Jump to Next Waiting was asked for before the feed's first list, as happens when
@@ -143,8 +155,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         var title: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
               let title = title as? String else { return nil }
-        // An older feed sends no session names: use the agents' sessions.
-        let names = localSessions ?? Array(Set(reported.compactMap(\.session)))
+        // An older feed sends no session names: use the local agents' sessions.
+        let names = localSessions ?? Array(Set(reported.filter { $0.host == nil }.compactMap(\.session)))
         return sessionOnScreen(title: title, sessions: names)
     }
 
@@ -156,82 +168,140 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ note: Notification) {
         walker.onClick = { [weak self] in self?.calledHome = true }
         UNUserNotificationCenter.current().delegate = self
+        let peek = UNNotificationAction(identifier: "peek", title: "Peek & Reply", options: [.foreground])
         let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 1 Hour")
         UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "agent", actions: [snooze], intentIdentifiers: [])
+            UNNotificationCategory(identifier: "agent", actions: [peek, snooze], intentIdentifiers: [])
         ])
         // Switching sessions inside Rex tells the server nothing, so look at Rex's title
         // once a second. Moving focus within a session comes through the feed.
         let watch = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self, self.connected, self.rexSessionOnScreen() != self.onScreen else { return }
-            self.update(self.reported)
+            self.refresh()
         }
         RunLoop.main.add(watch, forMode: .common)
+        settleHotKey()
+        // Taken now, perhaps free next launch: keep the choice.
+        hotKey.use(hotKeyChoice)
         checkBannerPermission()
         render(old: [])
-        startFeed()
+        for host in [""] + remoteHosts { startFeed(host) }
         if !UserDefaults.standard.bool(forKey: "setUp") { runSetup() }
     }
 
     func applicationWillTerminate(_ note: Notification) {
-        feed?.terminationHandler = nil
-        feed?.terminate()
+        for feed in feeds.values {
+            feed.terminationHandler = nil
+            feed.terminate()
+        }
     }
 
     // MARK: Feed
 
-    func startFeed() {
+    /// Starts the feed for `host`, "" for this Mac.
+    func startFeed(_ host: String) {
         let script = ProcessInfo.processInfo.environment["REX_ROAR_FEED"]
             ?? Bundle.main.resourceURL?.appendingPathComponent("feed.lua").path
-        guard let rexURL = findRex(), let script else { return retryFeed() }
+        guard let rexURL = findRex(), let script else { return retryFeed(host) }
         let process = Process()
         process.executableURL = rexURL
-        process.arguments = ["--autostart=false", "do", script, "--all"]
+        process.arguments = ["--autostart=false"] + (host.isEmpty ? [] : ["-S", host]) + ["do", script, "--all"]
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
         var buffer = Data()
         out.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            buffer.append(handle.availableData)
+            let data = handle.availableData
+            // End of output. Left set, the handler would be called again at once, forever.
+            if data.isEmpty { return handle.readabilityHandler = nil }
+            buffer.append(data)
             while let newline = buffer.firstIndex(of: 0x0A) {
                 let line = String(decoding: buffer[..<newline], as: UTF8.self)
                 buffer.removeSubrange(...newline)
                 guard let rows = decodeRows(line) else { continue }
                 let sessions = decodeSessions(line)
-                DispatchQueue.main.async { self?.update(rows, sessions: sessions) }
+                DispatchQueue.main.async {
+                    // A line read just before this feed was stopped or replaced is old.
+                    guard let self, self.feeds[host] === process else { return }
+                    self.receive(rows, sessions: sessions, from: host)
+                }
             }
         }
         process.terminationHandler = { [weak self] _ in
             out.fileHandleForReading.readabilityHandler = nil
             DispatchQueue.main.async {
+                guard let self, self.feeds[host] === process else { return }
+                self.feeds[host] = nil
                 // What the restarted feed lists first was already waiting: not news.
-                self?.update([], live: false)
-                self?.retryFeed()
+                self.receive(nil, from: host)
+                self.retryFeed(host)
             }
         }
-        guard (try? process.run()) != nil else { return retryFeed() }
-        feed = process
+        guard (try? process.run()) != nil else { return retryFeed(host) }
+        feeds[host] = process
     }
 
-    /// The server may not be running yet, or may have restarted.
-    func retryFeed() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + retryDelay) { [weak self] in self?.startFeed() }
-        retryDelay = min(retryDelay * 2, 60)
+    /// The server may not be running yet, or may have restarted. A remote host that has
+    /// been turned off is not retried.
+    func retryFeed(_ host: String) {
+        let delay = retryDelays[host] ?? 5
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.feeds[host] == nil, host.isEmpty || self.remoteHosts.contains(host) else { return }
+            self.startFeed(host)
+        }
+        retryDelays[host] = min(delay * 2, 60)
     }
 
-    /// `live` is false when the feed has stopped and the list is only being emptied.
-    func update(_ new: [Row], sessions: [String]? = nil, live: Bool = true) {
+    func stopFeed(_ host: String) {
+        let feed = feeds.removeValue(forKey: host)
+        feed?.terminationHandler = nil
+        (feed?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        feed?.terminate()
+        receive(nil, from: host)
+    }
+
+    /// A list from one feed, or nil when it has stopped.
+    func receive(_ list: [Row]?, sessions: [String]? = nil, from host: String) {
+        let first = !primedSources.contains(host)
+        if host.isEmpty { localSessions = list == nil ? nil : sessions }
+        if let list {
+            bySource[host] = list.map { var row = $0; row.host = host.isEmpty ? nil : host; return row }
+            retryDelays[host] = 5
+        } else {
+            bySource[host] = nil
+        }
+        refresh(quiet: first ? [host] : [])
+        if list != nil { primedSources.insert(host) } else { primedSources.remove(host) }
+        if list != nil, pendingNext {
+            pendingNext = false
+            jumpToNext()
+        }
+    }
+
+    /// Works out what to show from every feed's last list. Rows from a feed in `quiet`
+    /// make no sound or banner.
+    func refresh(quiet: Set<String> = []) {
         let old = rows
+        let new = mergeRows(bySource)
         reported = new
-        if let sessions { localSessions = sessions }
-        if !live { localSessions = nil }
         let now = Date()
-        // What you are looking at in Rex is seen as it happens.
+        let lengths = clock.observe(new, now: now)
+        // Working again: its last banner is out of date.
+        let busy = new.filter { $0.state == "working" && bannered.contains($0.block_id) }.map(\.block_id)
+        if !busy.isEmpty {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: busy)
+            bannered.subtract(busy)
+        }
+        // What you are looking at in Rex is seen as it happens, and its banner goes.
         onScreen = rexSessionOnScreen()
-        looking = Set(watched(new, session: onScreen).map(\.key))
+        let watching = watched(new, session: onScreen)
+        looking = Set(watching.map(\.key))
+        if !watching.isEmpty {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: watching.map(\.block_id))
+        }
         let kept = pruned(seen, rows: new).union(looking)
         if kept != seen { seen = kept }
-        // A snooze that ran out is news, even in the feed's first list after a reconnect.
+        // A snooze that ran out is news, even in a feed's first list after a reconnect.
         let woke = Set(snoozes.filter { $0.value <= now }.map(\.key))
         let left = liveSnoozes(snoozes, rows: new, now: now)
         if left != snoozes { snoozes = left }
@@ -239,19 +309,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         rows = awake(shown, snoozes: snoozes, now: now)
         snoozed = asleep(shown, snoozes: snoozes, now: now)
         scheduleWake()
-        connected = live
-        if live { retryDelay = 5 }
-        render(old: old, woke: woke)
-        primed = live
-        if live, pendingNext {
-            pendingNext = false
-            jumpToNext()
-        }
+        render(old: old, quiet: quiet, lengths: lengths, woke: woke)
     }
 
     // MARK: Drawing
 
-    func render(old: [Row], woke: Set<String> = []) {
+    func render(old: [Row], quiet: Set<String> = [""], lengths: [String: TimeInterval] = [:], woke: Set<String> = []) {
         guard let button = item.button else { return }
         let now = summarize(rows)
         mood = now.mood
@@ -259,11 +322,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         button.setAccessibilityLabel("Rex Roar: \(now.count) waiting")
         item.menu = menu()
 
-        // A snoozed row that wakes up is news again. One you are looking at is not.
-        let latest = news(old: old, new: rows).filter { !looking.contains($0.key) }
-        let fresh = primed ? latest : latest.filter { woke.contains(snoozeKey($0)) }
-        if fresh.contains(where: \.needsYou), !muted { NSSound(named: "Funk")?.play() }
-        if banners { fresh.forEach(notify) }
+        // A snoozed row that wakes up is news again. One you are looking at is not, nor is
+        // a turn that finished quickly.
+        let latest = news(old: old, new: rows)
+        let fresh = alerting(latest, quietHosts: quiet, looking: looking, lengths: lengths, minimum: minimumTurn)
+            + latest.filter { woke.contains(snoozeKey($0)) && quiet.contains($0.host ?? "") && !looking.contains($0.key) }
+        if alertsOn, !muted, let name = sounds.pick(fresh, important: importantSessions) { NSSound(named: name)?.play() }
+        if alertsOn, banners { fresh.forEach { notify($0, lasted: lengths[$0.block_id]) } }
         if frames == nil {
             let timer = Timer(timeInterval: 1 / Critter.fps, repeats: true) { [weak self] _ in self?.step() }
             // Common mode keeps it running while the menu is open.
@@ -339,15 +404,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// A banner for one agent. Clicking it goes to the agent's pane. It makes no sound of
     /// its own: the Sound switch covers that.
-    func notify(_ row: Row) {
+    func notify(_ row: Row, lasted: TimeInterval? = nil) {
         let content = UNMutableNotificationContent()
-        let who = [row.session, row.app].compactMap { $0 }.joined(separator: " · ")
+        let who = [row.host, row.session, row.app].compactMap { $0 }.joined(separator: " · ")
         content.title = row.state == "done" ? "\(who) finished" : row.state == "error" ? "\(who) failed" : "\(who) needs you"
         content.body = row.msg ?? ""
+        if let lasted, row.state == "done" {
+            content.subtitle = "after \(Duration.seconds(lasted).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))"
+        }
         content.userInfo = ["block_id": row.block_id, "state": row.state]
         content.categoryIdentifier = "agent"
         // One banner per terminal: a newer one replaces the last.
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: row.block_id, content: content, trigger: nil))
+        bannered.insert(row.block_id)
     }
 
     func userNotificationCenter(
@@ -361,11 +430,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         await MainActor.run {
             // Still listed, even if marked seen or snoozed since.
             guard let row = self.reported.first(where: { $0.block_id == block }) else { return }
-            if action == "snooze" {
-                // Only what the banner was about: an agent that has moved on isn't snoozed.
-                if row.state == state { self.snooze(row, until: Date() + 3600) }
-            } else {
-                self.jump(to: row)
+            switch action {
+            // Only what the banner was about: an agent that has moved on isn't snoozed.
+            case "snooze": if row.state == state { self.snooze(row, until: Date() + 3600) }
+            case "peek": self.openPeek(row)
+            default: self.jump(to: row)
             }
         }
     }
@@ -429,34 +498,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// `detailed` adds the line under each agent. It reads files, so it is only asked for
-    /// as the menu opens, not on every status change.
+    /// `detailed` adds the line under each agent and the usage limits. They read files, so
+    /// they are only asked for as the menu opens, not on every status change.
     func menu(detailed: Bool = false) -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
+        let now = Date()
         if findRex() == nil {
             menu.addItem(withTitle: "Can't find the rex command", action: nil, keyEquivalent: "")
         } else if !connected {
             menu.addItem(withTitle: "Not connected to Rex. Retrying…", action: nil, keyEquivalent: "")
-        } else if rows.isEmpty {
-            menu.addItem(withTitle: "No agents are running", action: nil, keyEquivalent: "")
+        } else {
+            // One feed down while another is up: say which, or its agents just vanish.
+            for host in [""] + remoteHosts where !primedSources.contains(host) {
+                menu.addItem(
+                    withTitle: host.isEmpty ? "Not connected to Rex on this Mac. Retrying…" : "Not connected to \(host). Retrying…",
+                    action: nil, keyEquivalent: "")
+            }
+            if rows.isEmpty { menu.addItem(withTitle: "No agents are running", action: nil, keyEquivalent: "") }
+        }
+        if let until = pausedUntil, until > now {
+            let paused = menu.addItem(
+                withTitle: "Alerts Paused Until \(until.formatted(date: .omitted, time: .shortened)): Resume",
+                action: #selector(resumeAlerts), keyEquivalent: "")
+            paused.target = self
         }
         let groups: [(String, (Row) -> Bool)] = [
             ("Needs You", { $0.needsYou }),
             ("Finished", { $0.state == "done" }),
             ("Working", { $0.state == "working" }),
         ]
+        var number = 0
         for (title, belongs) in groups {
             let group = rows.filter(belongs)
             guard !group.isEmpty else { continue }
             menu.addItem(.sectionHeader(title: title))
             for row in group {
-                let entry = NSMenuItem(title: self.title(row), action: #selector(jump(_:)), keyEquivalent: "")
+                number += 1
+                // 1 to 9 pick an agent while the menu is open.
+                let key = number <= 9 ? "\(number)" : ""
+                let entry = NSMenuItem(title: self.title(row), action: #selector(jump(_:)), keyEquivalent: key)
+                entry.keyEquivalentModifierMask = []
                 entry.target = self
                 entry.representedObject = row.block_id
+                // Waiting more than half an hour: dimmed, so the fresh ones stand out.
+                if isStale(row, now: now, after: 1800) {
+                    entry.attributedTitle = NSAttributedString(
+                        string: entry.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor])
+                }
                 // Under it: how long, where, and how full its context is.
                 if detailed {
-                    let line = details(row, now: Date(), home: FileManager.default.homeDirectoryForCurrentUser, named: row.title?.isEmpty == false)
+                    let line = details(row, now: now, home: FileManager.default.homeDirectoryForCurrentUser, named: row.title?.isEmpty == false)
                     // Before macOS 14.4 a menu item has no second line, so it goes in the tooltip.
                     if #available(macOS 14.4, *) { entry.subtitle = line }
                     entry.toolTip = [line, row.msg].compactMap { $0 }.joined(separator: "\n")
@@ -464,7 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 menu.addItem(entry)
                 // Holding Option turns the line into Snooze 1 Hour.
                 if row.state != "working" {
-                    let alt = NSMenuItem(title: "Snooze 1 Hour: \(entry.title)", action: #selector(snoozeFromMenu), keyEquivalent: "")
+                    let alt = NSMenuItem(title: "Snooze 1 Hour: \(entry.title)", action: #selector(snoozeFromMenu), keyEquivalent: key)
                     alt.target = self
                     alt.representedObject = row.block_id
                     alt.tag = 1
@@ -486,9 +578,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 menu.addItem(entry)
             }
         }
+        if !rows.isEmpty {
+            menu.addItem(.separator())
+            let peek = menu.addItem(withTitle: "Peek & Reply", action: nil, keyEquivalent: "")
+            peek.submenu = NSMenu()
+            for row in rows {
+                let entry = peek.submenu!.addItem(withTitle: self.title(row), action: #selector(peekFromMenu), keyEquivalent: "")
+                entry.target = self
+                entry.representedObject = row.block_id
+            }
+        }
         let snoozable = rows.filter { $0.state != "working" }
         if !snoozable.isEmpty {
-            menu.addItem(.separator())
             let snooze = menu.addItem(withTitle: "Snooze", action: nil, keyEquivalent: "")
             snooze.submenu = NSMenu()
             for row in snoozable {
@@ -503,42 +604,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
         if rows.contains(where: { $0.state == "done" || $0.state == "error" }) {
-            menu.addItem(.separator())
             let clear = menu.addItem(withTitle: "Mark All as Seen", action: #selector(markAllSeen), keyEquivalent: "")
             clear.target = self
         }
+        if detailed {
+            let usage = usageItems(now: now)
+            if !usage.isEmpty {
+                menu.addItem(.sectionHeader(title: "Usage"))
+                usage.forEach(menu.addItem)
+            }
+        }
         menu.addItem(.separator())
-        let test = menu.addItem(withTitle: "Test Roar", action: #selector(testRoar), keyEquivalent: "")
-        test.target = self
-        let sound = menu.addItem(withTitle: "Sound", action: #selector(toggleSound), keyEquivalent: "")
-        sound.target = self
-        sound.state = muted ? .off : .on
-        let banner = menu.addItem(withTitle: "Banners", action: #selector(toggleBanners), keyEquivalent: "")
-        banner.target = self
-        banner.state = banners && bannersAllowed ? .on : .off
-        let quiet = menu.addItem(withTitle: "Quiet While You Watch", action: #selector(toggleQuiet), keyEquivalent: "")
-        quiet.target = self
-        quiet.state = quietWhileWatching && AXIsProcessTrusted() ? .on : .off
-        quiet.toolTip = "No sound or banner for the pane you are looking at in Rex, and it clears from the count. Needs Accessibility permission to read which session Rex shows."
-        let sizeItem = menu.addItem(withTitle: "Size", action: nil, keyEquivalent: "")
-        sizeItem.submenu = NSMenu()
-        for (index, choice) in Self.sizes.enumerated() {
-            let entry = sizeItem.submenu!.addItem(withTitle: choice.name, action: #selector(pickSize), keyEquivalent: "")
+        let pause = menu.addItem(withTitle: "Pause Alerts", action: nil, keyEquivalent: "")
+        pause.submenu = NSMenu()
+        for (index, choice) in Self.pauseChoices.enumerated() {
+            let entry = pause.submenu!.addItem(withTitle: choice, action: #selector(pauseAlerts), keyEquivalent: "")
             entry.target = self
             entry.tag = index
-            entry.state = choice.name == sizeName ? .on : .off
         }
-        let animate = menu.addItem(withTitle: "Animate", action: #selector(toggleAnimate), keyEquivalent: "")
-        animate.target = self
-        animate.state = animates ? .on : .off
-        let walk = menu.addItem(withTitle: "Hunt When Idle", action: #selector(toggleWalk), keyEquivalent: "")
-        walk.target = self
-        walk.state = walks && animates ? .on : .off
-        if !animates { walk.action = nil }
-        walk.toolTip = "When no agent needs you, Rex grows legs and hunts small creatures along the menu bar"
-        let login = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
-        login.target = self
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let settings = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: "")
+        settings.submenu = settingsMenu(detailed: detailed)
+        let test = menu.addItem(withTitle: "Test Roar", action: #selector(testRoar), keyEquivalent: "")
+        test.target = self
         let setup = menu.addItem(withTitle: "Run Setup…", action: #selector(runSetup), keyEquivalent: "")
         setup.target = self
         menu.addItem(withTitle: "Quit Rex Roar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -549,6 +636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // The terminal's title is what the agent calls its task.
         let task = row.title.flatMap { $0.isEmpty ? nil : $0 }
         var parts = [row.session ?? "session", task ?? row.app ?? row.label ?? "terminal"]
+        if let host = row.host { parts[0] = "\(host): \(parts[0])" }
         if row.state == "error" { parts.append("failed") }
         if let detail = row.msg ?? row.kind { parts.append(detail) }
         let text = parts.joined(separator: " · ")
@@ -559,7 +647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// sample banner if those are on, to check them by eye.
     @objc func testRoar() {
         testUntil = Date() + 4
-        if !muted { NSSound(named: "Funk")?.play() }
+        if !muted, let name = sounds.blocked { NSSound(named: name)?.play() }
         if banners {
             let content = UNMutableNotificationContent()
             content.title = "Test · rex-roar needs you"
@@ -652,7 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard row.state != "working" else { return }
         snoozes[snoozeKey(row)] = until
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [row.block_id])
-        update(reported)
+        refresh()
     }
 
     @objc func wakeAndJump(_ sender: NSMenuItem) {
@@ -670,7 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let timer = Timer(fire: max(due, Date()) + 0.5, interval: 0, repeats: false) { [weak self] _ in
             guard let self else { return }
             // With no feed there is nothing to wake yet; the snooze stays due until there is.
-            self.connected ? self.update(self.reported) : self.scheduleWake(after: 5)
+            self.connected ? self.refresh() : self.scheduleWake(after: 5)
         }
         RunLoop.main.add(timer, forMode: .common)
         wakeTimer = timer
@@ -678,7 +766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     @objc func markAllSeen() {
         seen.formUnion(reported.map(\.key))
-        update(reported)
+        refresh()
     }
 
     /// `rexroar://next`, sent by the Roar: Jump to Next Waiting action.
@@ -700,15 +788,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func jump(to row: Row) {
         seen.insert(row.key)
-        update(reported)
+        refresh()
         DispatchQueue.global().async {
-            rex(["focus", "-s", row.session_id, row.block_id])
+            rex(["focus", "-s", row.session_id, row.block_id], host: row.host)
             // Showing another session needs Remote Control turned on in Rex. Without it this
             // fails and Rex just comes to the front.
             var select = ["do", "session.select", "session_id=\(row.session_id)"]
             if let window = row.window_id { select.append("window_id=\(window)") }
-            if let app = rexAppClient() { select = ["-C", app] + select }
-            rex(select)
+            if let app = rexAppClient(host: row.host) { select = ["-C", app] + select }
+            // Without one Rex app to aim at, select in whichever the server picks.
+            rex(select, host: row.host)
             DispatchQueue.main.async {
                 NSRunningApplication.runningApplications(withBundleIdentifier: rexBundleID).first?.activate()
             }
@@ -716,19 +805,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// The ID of the Rex app connected to the local server.
-func rexAppClient() -> String? {
-    struct Clients: Decodable {
-        struct Client: Decodable {
-            struct Info: Decodable { var kind: String? }
-            var client_id: String
-            var info: Info?
-        }
-        var clients: [Client]
-    }
-    guard let data = rex(["client", "ls", "--json"]),
-          let list = try? JSONDecoder().decode(Clients.self, from: data) else { return nil }
-    return list.clients.first { $0.info?.kind == "app" }?.client_id
+/// The ID of this Mac's Rex app on `host`'s server, nil for this Mac's. Nil if it can't
+/// be told apart from another device's.
+func rexAppClient(host: String? = nil) -> String? {
+    guard let data = rex(["client", "ls", "--json"], host: host) else { return nil }
+    let pid = NSRunningApplication.runningApplications(withBundleIdentifier: rexBundleID).first?.processIdentifier
+    return appClient(data, remote: host != nil, rexPid: pid.map(Int.init))
 }
 
 /// Rex's own menu bar glyph, read from the installed app. A paw print if Rex isn't installed.

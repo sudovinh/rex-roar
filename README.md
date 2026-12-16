@@ -102,7 +102,34 @@ claude-code · Needs permission · 3m · ~/code/homelab (main) · 146k context
 | Folder and branch | Where the agent is running, and the git branch there. |
 | Context | How full the agent's context window is. Read for Claude Code with no setup; any other agent can [report it](docs/harnesses.md#context-size). |
 
-A detail the agent doesn't give is left out.
+A detail the agent doesn't give is left out. An agent waiting more than half an hour is
+dimmed. With the menu open, 1 to 9 go to the first nine agents.
+
+## Peek and reply
+
+**Peek & Reply** opens a small window with the end of an agent's pane, so you can read its
+question without leaving what you are doing. Type a reply and press Return, or press 1,
+2, 3, y, n, Return or Esc for the agent's choices. It types into the pane only when you
+do. The window also has **Go to Pane**, **Open Folder** and **Copy Path**. Banners have a
+**Peek & Reply** button too.
+
+## Usage limits
+
+The menu shows Claude's and Codex's plan limits when it can read them:
+
+```
+Claude · 5h 34% · resets in 2h 5m · week 12% · resets in 3d 2h
+```
+
+Codex's come from its session files with no setup. Claude Code gives them only to its
+status line command, so make `bin/roar-usage` that command, or put it in front of yours:
+
+```json
+"statusLine": { "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-usage ~/bin/my-statusline" }
+```
+
+It saves only the `rate_limits` numbers, then passes the input on unchanged. Claude sends
+them on Pro and Max plans, after a session's first reply.
 
 ## It goes hunting
 
@@ -115,13 +142,19 @@ you click it. It is off by default.
 
 ## Options
 
-All of these are in the menu.
+**Pause Alerts** in the menu silences sounds and banners for an hour or until tomorrow
+morning. The count and sign still change. The rest are under **Settings**.
 
 | Option | What it does |
 | --- | --- |
 | **Sound** | Plays a sound when an agent gets blocked or fails. |
-| **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and a finished one clears itself. Only while you are at the Mac. Needs Accessibility permission, which it asks for when you turn it on. |
+| **Sounds** | A sound for each event: blocked, failed, finished (none by default) and an important session. |
+| **Important Sessions** | Agents in these sessions play the Important Session sound instead. |
+| **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and a finished one clears itself. Only while you are at the Mac, and only for this Mac's sessions. Needs Accessibility permission, which it asks for when you turn it on. |
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
+| **Banners for Finished Turns** | Always, or only after a turn of 30 seconds, 1 minute or 5 minutes. A quick finish makes no sound or banner. |
+| **Jump to Next Waiting Hotkey** | Goes to the next agent that needs you, from any app. ⌃⌥⌘J on a new install. |
+| **Remote Hosts** | Shows agents on other Rex servers too, from `rex hosts`. |
 | **Size** | Small, Medium, Large or Extra Large. It shrinks to fit if your menu bar is too short. |
 | **Animate** | Off holds Rex still, so only its sign and count change. macOS Reduce Motion does the same. |
 | **Hunt When Idle** | Off by default. Lets Rex [go hunting](#it-goes-hunting) along the menu bar. |
@@ -155,7 +188,8 @@ hook examples.
 
 ## Limits
 
-- Only agents running inside Rex, on the local Rex server, are seen.
+- Only agents running inside Rex are seen: on this Mac's server, and on any host turned on
+  under **Remote Hosts**. Remote hosts are untested.
 - Clicking an agent in another session needs **Remote Control** turned on in Rex's
   settings. Without it, Rex comes to the front on the session it was showing.
 - Quiet While You Watch reads the session name from Rex's window title. macOS asks for

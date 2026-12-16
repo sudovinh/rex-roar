@@ -12,7 +12,8 @@ then [docs/how-it-works.md](docs/how-it-works.md).
 3. The Swift app in `app/` draws that line. `RexRoarCore` decodes it and works out the
    mood; `RexRoar` is the menu bar item, the sprite and the menu.
 4. `lua/rex-roar/init.lua` adds the palette actions. `bin/roar-status` lets an agent
-   without status reporting send one from its hooks.
+   without status reporting send one from its hooks. `bin/roar-usage` saves Claude
+   Code's plan limits from its status line.
 
 ## Working on it
 
@@ -42,10 +43,11 @@ Never add agent-specific code to `app/` or `lua/`. Support means the agent repor
 4. Only document a hook config you ran, or mark it as not run.
 5. If `roar-status` itself needs a change, add a case to `spec/roar_status_test.sh` first.
 
-Context size is the one exception to "no agent-specific code". If an agent keeps its token
-count in a local file and can't report it, add a reader to `contextReaders` in
-`app/Sources/RexRoarCore/Details.swift`, with a test that uses a made-up file. Read only
-the numbers.
+Context size and plan usage limits are the two exceptions to "no agent-specific code".
+If an agent keeps its token count in a local file and can't report it, add a reader to
+`contextReaders` in `app/Sources/RexRoarCore/Details.swift`. Plan limits readers go in
+`app/Sources/RexRoarCore/Usage.swift`. Either way, add a test that uses a made-up file,
+and read only the numbers.
 
 The best fix is upstream: ask the agent's maintainers to report OSC 7501 themselves.
 
@@ -71,4 +73,4 @@ Run the same installer line again, then ask before `rex config reload`.
 
 `curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/uninstall.sh | sh -s -- --yes --no-reload`,
 then ask before `rex config reload`. Remove any `roar-status` hooks you added to an
-agent's settings.
+agent's settings, and put back the user's own `statusLine` if it runs `roar-usage`.

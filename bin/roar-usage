@@ -1,0 +1,24 @@
+#!/bin/sh
+# Saves Claude Code's plan usage limits for Rex Roar's menu. Claude Code gives them only to
+# its status line command, so use this as that command, or put it in front of yours:
+#   "statusLine": { "type": "command", "command": "roar-usage" }
+#   "statusLine": { "type": "command", "command": "roar-usage ~/bin/my-statusline" }
+# It saves only `rate_limits` from the input, then hands the whole input to the command
+# after it, if any, so that command draws the status line as before.
+# Saving is best-effort: the status line must draw even if it fails.
+set -u
+DIR=${ROAR_USAGE_DIR:-"$HOME/Library/Application Support/Rex Roar"}
+# The input goes through a file, not a variable, so it is passed on byte for byte.
+input=$(mktemp "${TMPDIR:-/tmp}/roar-usage.XXXXXX") || exit 1
+trap 'rm -f "$input"' EXIT
+cat >"$input"
+if limits=$(plutil -extract rate_limits json -o - - <"$input" 2>/dev/null); then
+  {
+    mkdir -p "$DIR" &&
+      printf '%s\n' "$limits" >"$DIR/.claude-limits.$$" &&
+      mv "$DIR/.claude-limits.$$" "$DIR/claude-limits.json"
+  } 2>/dev/null || rm -f "$DIR/.claude-limits.$$" 2>/dev/null
+fi
+if [ $# -gt 0 ]; then
+  "$@" <"$input"
+fi

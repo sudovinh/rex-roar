@@ -3,12 +3,17 @@ import Foundation
 // What the menu says under each agent: how long it has been in its state, where it is
 // working, and how full its context is.
 
+/// An ISO 8601 time, with or without fractional seconds.
+public func timestamp(_ stamp: String) -> Date? {
+    let precise = ISO8601DateFormatter()
+    precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return precise.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+}
+
 /// "now", "45s", "3m", "2h 5m" or "3d": how long ago `stamp` was. Nil if it can't be read.
 public func ago(_ stamp: String?, now: Date) -> String? {
     guard let stamp else { return nil }
-    let precise = ISO8601DateFormatter()
-    precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    guard let then = precise.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp) else { return nil }
+    guard let then = timestamp(stamp) else { return nil }
     let seconds = Int(now.timeIntervalSince(then))
     switch seconds {
     case ..<5: return "now"

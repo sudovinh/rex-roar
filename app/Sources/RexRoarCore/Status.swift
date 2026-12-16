@@ -21,6 +21,8 @@ public struct Row: Decodable, Equatable {
     public var context: String?
     /// True when it is the focused pane of its session's active tab.
     public var focused: Bool?
+    /// The Rex host it runs on, by label. Nil for this Mac. Set by the app, not the feed.
+    public var host: String?
 
     public var needsYou: Bool { state == "blocked" || state == "error" }
 
@@ -50,10 +52,11 @@ extension Row {
 }
 
 /// The rows you are looking at: the focused pane of `session`, the one Rex shows in front.
-/// No session, or two sessions with that name, no rows.
+/// Rex's window shows this Mac's server, so remote rows never count. No session, or two
+/// sessions with that name, no rows.
 public func watched(_ rows: [Row], session: String?) -> [Row] {
     guard let session else { return [] }
-    let named = rows.filter { $0.session == session }
+    let named = rows.filter { $0.host == nil && $0.session == session }
     guard Set(named.map(\.session_id)).count == 1 else { return [] }
     return named.filter { $0.focused == true }
 }
@@ -170,6 +173,27 @@ public func decodeSessions(_ line: String) -> [String]? {
     }
     guard line.hasPrefix("{") else { return nil }
     return (try? JSONDecoder().decode(Names.self, from: Data(line.utf8)))?.sessions
+}
+
+/// The Rex app to show a session in, from `rex client ls --json`. On this Mac it is the
+/// app whose process is `rexPid`. On a remote server it is the one app connected from
+/// elsewhere, so the remote Mac's own app isn't driven; with more than one, nil.
+public func appClient(_ data: Data, remote: Bool, rexPid: Int?) -> String? {
+    struct Clients: Decodable {
+        struct Client: Decodable {
+            struct Info: Decodable { var kind: String? }
+            struct Principal: Decodable { var transport: String?; var pid: Int? }
+            var client_id: String
+            var info: Info?
+            var principal: Principal?
+        }
+        var clients: [Client]
+    }
+    guard let list = try? JSONDecoder().decode(Clients.self, from: data) else { return nil }
+    let apps = list.clients.filter { $0.info?.kind == "app" }
+    if !remote, let rexPid, let mine = apps.first(where: { $0.principal?.pid == rexPid }) { return mine.client_id }
+    let candidates = remote ? apps.filter { $0.principal?.transport != "unix" } : apps
+    return candidates.count == 1 ? candidates[0].client_id : nil
 }
 
 /// The rows still worth showing once you have looked at the ones in `seen`. A finished or

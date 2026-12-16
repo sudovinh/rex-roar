@@ -154,6 +154,8 @@ else
 fi
 say "Done. If Launch at Login was on, remove Rex Roar under System Settings > Login Items."
 say "If you added roar-status hooks to an agent's settings, remove those too."
+say "If Claude Code's statusLine runs roar-usage, put your own command back, or the status line goes blank."
+say "Saved usage limits are in ~/Library/Application Support/Rex Roar. Delete the folder if you like."
 }
 
 main "$@"

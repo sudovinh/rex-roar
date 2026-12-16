@@ -8,11 +8,15 @@ agent ──OSC 7501──▶ Rex ──▶ feed.lua (rex do --all) ──JSON l
    [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status).
 2. The app starts `rex do feed.lua --all`. If it exits, the app starts it again after 5
    seconds, doubling the wait up to a minute while it keeps failing.
+   Each host turned on under **Remote Hosts** gets a feed of its own, with `-S HOST`, and
+   the app merges the lists. A remote row carries its host, and jumping to it or typing
+   into it passes `-S HOST` too.
 3. `feed.lua` listens for status, block, session and focus events. 0.2 seconds after one,
    it prints every terminal's status, and every session's name, as one JSON line. A line
    the same as the last isn't printed again.
-4. The app decodes the line and redraws. The feed isn't polled; Rex's window title is,
-   once a second, for Quiet While You Watch.
+4. The app decodes the line and redraws. The feed isn't polled. Two things are: Rex's
+   window title once a second (Quiet While You Watch), and an open Peek window every 2
+   seconds.
 
 The app runs the copy of `feed.lua` and `status.lua` inside its bundle, so a change to
 the Lua shows only after the app is rebuilt. Set `REX_ROAR_FEED` to a `feed.lua` path to
@@ -74,8 +78,8 @@ session's focused pane (`focused`, from `session.view`). Rex doesn't say which s
 app shows, so the app reads it from the title of Rex's front window, `tab - session`,
 with Accessibility permission, and matches it against every session's name. It checks
 the title once a second while Rex is in front. Nothing is marked without the permission,
-when the Mac is locked or has had no input for a minute, or when two sessions share the
-name on screen.
+when the Mac is locked or has had no input for a minute, for a remote host's rows (Rex's
+window shows this Mac's server), or when two sessions share the name on screen.
 
 ## Snooze
 
@@ -86,9 +90,37 @@ just reconnected. A working agent can't be snoozed.
 
 ## Sound and banners
 
-A row is news when it is not `working` and its key was not in the last list. Rows already
-waiting at launch are not news. News plays the sound for blocked and failed rows and
-shows one banner per terminal. A newer banner replaces the last.
+A row is news when it is not `working` and its key was not in the last list. Rows in a
+feed's first list were already waiting, so they are not news. A row you are watching is
+not news, and nor is a finished turn shorter than **Banners for Finished Turns**. The app
+times a turn from the first list that shows it working to the first that doesn't
+(`TurnClock`). A length is used for that list only, and a terminal missing for a moment,
+as while its feed restarts, keeps its start. So a turn it didn't see start always
+counts. `alerting` in `RexRoarCore` makes these choices and is tested.
+
+News plays one sound: the Important Session sound if any row is in an important session,
+otherwise the sound of the most urgent event. It shows one banner per terminal. A newer
+banner replaces the last, and a banner goes when its agent starts working again. While
+alerts are paused there is no sound or banner.
+
+## Peek and reply
+
+The Peek window runs `rex capture --trim --unwrap` on the pane every 2 seconds and shows
+the last 60 lines. `capture` has no option for fewer lines, so it reads the scrollback;
+a capture still running is waited for, not doubled. A reply is `rex send TEXT` then
+`rex send-key enter`; if the send fails, Enter isn't sent and the text goes back in the
+box. Line breaks in a reply become spaces. Return with nothing typed does nothing: to
+send a bare Enter, use the Return button. The key buttons are `rex send-key`. Nothing is
+typed unless you click or press Return.
+
+## Usage limits
+
+Read as the menu opens. Claude's come from `~/Library/Application Support/Rex Roar/claude-limits.json`,
+which `bin/roar-usage` writes from the status line input; a window past its reset time is
+left out. Codex's are the last `rate_limits` in the newest `rollout-*.jsonl` under
+`~/.codex/sessions` from the last week, trying up to five files back, and a window past
+its reset time is left out. A reading more than 30 minutes old says how old. The Codex
+reader is tested on made-up lines only.
 
 ## Drawing
 
@@ -110,12 +142,17 @@ the stretch behind a camera notch at four times the speed, and neither of them s
 
 The app runs `rex focus -s SESSION BLOCK`, then `session.select` on the Rex app client,
 then brings Rex to the front. `session.select` needs Remote Control turned on in Rex.
+On this Mac the client is the one whose process is the running Rex. On a remote server
+it is the one Rex app connected from elsewhere; with none or several, `-C` is left off.
 
-`roar_next` opens `rexroar://next`, which goes to the first row that needs you.
+`roar_next` opens `rexroar://next`, which goes to the first row that needs you. The
+global hotkey (Carbon `RegisterEventHotKey`, no permission needed) does the same.
 
 ## What is stored
 
-Everything is in the app's defaults, `com.sudovinh.rex-roar`.
+Settings are in the app's defaults, `com.sudovinh.rex-roar`. Claude's usage limits are in
+`~/Library/Application Support/Rex Roar/claude-limits.json`. The Peek window's place is
+the `NSWindow Frame RexRoarPeek` default.
 
 | Key | Meaning |
 | --- | --- |
@@ -128,3 +165,9 @@ Everything is in the app's defaults, `com.sudovinh.rex-roar`.
 | `snoozes` | When each snooze ends, by `block_id\|state`. |
 | `loudWhileWatching` | Quiet While You Watch is off. |
 | `setUp` | The first-run setup has been shown. |
+| `soundBlocked`, `soundError`, `soundDone`, `soundImportant` | Sound names. Empty is none. |
+| `importantSessions` | Labels of important sessions. |
+| `minimumTurn` | Seconds a turn must last for its finish to be news. 0 is always. |
+| `pausedUntil` | When paused alerts start again. |
+| `hotKeyName` | The hotkey, by name, such as `⌃⌥⌘J` or `Off`. A new install starts on ⌃⌥⌘J; an update from a version without it starts on Off. |
+| `hosts` | Labels of the remote hosts to watch. |

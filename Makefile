@@ -30,12 +30,13 @@ test-app: ## Run the Swift tests
 test-install: ## Run the shell script tests
 	sh spec/install_test.sh
 	sh spec/roar_status_test.sh
+	sh spec/roar_usage_test.sh
 	sh spec/next_version_test.sh
 
 lint: ## Lint Lua and shell, check Lua formatting
 	luacheck .
 	stylua --check .
-	shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status spec/*.sh
+	shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status bin/roar-usage spec/*.sh
 
 fmt: ## Format Lua
 	stylua .
