@@ -158,6 +158,10 @@ extension AppDelegate {
             tip: "When no agent needs you, Rex grows legs and hunts small creatures along the menu bar")
         if !animates { walk.action = nil }
         _ = toggle("Launch at Login", #selector(toggleLogin), SMAppService.mainApp.status == .enabled)
+        menu.addItem(.separator())
+        let restart = menu.addItem(withTitle: "Restart Rex Roar", action: #selector(restartApp), keyEquivalent: "")
+        restart.target = self
+        restart.toolTip = "Quits and opens the app again, for example after a rebuild or after granting a permission."
         return menu
     }
 
@@ -242,6 +246,19 @@ extension AppDelegate {
     }
 
     // MARK: Actions
+
+    /// Opens a fresh copy once this one has quit. A detached shell waits for this process
+    /// to exit, so the new copy isn't refused as a second instance.
+    @objc func restartApp() {
+        // Run outside a .app, as with `swift run`, `open` would show a folder instead.
+        guard Bundle.main.bundlePath.hasSuffix(".app") else { return NSSound.beep() }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; open \"$2\"", "restart",
+                          String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        try? task.run()
+        NSApp.terminate(nil)
+    }
 
     @objc func pauseAlerts(_ sender: NSMenuItem) {
         pausedUntil = sender.tag == 0 ? Date() + 3600 : tomorrowMorning(after: Date())

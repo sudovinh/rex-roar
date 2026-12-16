@@ -161,7 +161,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Launch at Login** | Starts rex-roar when you log in. |
 | **Mark All as Seen** | Clears finished and failed agents from the count. |
 | **Test Roar** | Plays the blocked animation for a few seconds, with the sound and a sample banner if those are on. |
-| **Run Setup…** | Asks for banner permission again and opens Notifications settings. |
+| **Run Setup…** | Asks for banner permission and opens Notifications settings. Also shows where to turn on Remote Control in Rex (Settings → General → Remote Control), and opens Rex Settings if it is off. While it is off, the menu has **Turn On Remote Control in Rex…**. |
 
 Rex sends banners of its own. Turn one of the two off if you get doubles.
 

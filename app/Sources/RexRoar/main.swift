@@ -443,14 +443,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// then opens Rex Roar's page in System Settings so you can pick how they look.
     @objc func runSetup() {
         UserDefaults.standard.set(true, forKey: "setUp")
+        let remoteOn = rexRemoteControl
         let alert = NSAlert()
         alert.messageText = "Set up Rex Roar"
-        alert.informativeText = "Rex Roar can show a banner when an agent is blocked, fails or finishes. macOS will ask for permission, then Notifications settings opens so you can choose banners or alerts that stay on screen."
+        alert.informativeText = """
+            1. Banners
+            Rex Roar shows a banner when an agent is blocked, fails or finishes. macOS asks for permission, then Notifications settings opens so you can choose banners or alerts that stay on screen.
+
+            2. Remote Control in Rex
+            To go to an agent in another session, turn it on in Rex:
+            Rex → Settings → General → Remote Control → on
+            """ + (remoteOn
+                ? "\nIt is already on."
+                : "\nIt is off now. Rex Settings opens after this" + (AXIsProcessTrusted() ? "." : ": press ⌘, in Rex if it doesn't."))
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             DispatchQueue.main.async {
                 self.banners = true
                 self.bannersAllowed = granted
@@ -462,8 +472,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "setup", content: content, trigger: nil))
                 }
                 self.openNotificationSettings()
+                if !remoteOn { self.openRexSettings() }
             }
         }
+    }
+
+    /// Rex's Remote Control setting, read from Rex's own preferences. Going to an agent in
+    /// another session needs it.
+    var rexRemoteControl: Bool {
+        (CFPreferencesCopyAppValue("rex.client.remoteControl" as CFString, rexBundleID as CFString) as? NSNumber)?.boolValue ?? false
+    }
+
+    @objc func openRexSettings() {
+        guard let rex = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rexBundleID) else { return }
+        NSWorkspace.shared.openApplication(at: rex, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+            // ⌘, opens Settings. Sending a key needs Accessibility, which Quiet While You
+            // Watch asks for; without it, you press it.
+            guard AXIsProcessTrusted() else { return }
+            DispatchQueue.main.async { self.pressCommandComma(tries: 10) }
+        }
+    }
+
+    /// Sends ⌘, once Rex is the front app, checking every 0.3 seconds. If it never comes
+    /// to the front, nothing is sent: the keys would land in another app.
+    func pressCommandComma(tries: Int) {
+        guard tries > 0 else { return }
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == rexBundleID else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.pressCommandComma(tries: tries - 1) }
+            return
+        }
+        let comma: CGKeyCode = 43
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: comma, keyDown: down)
+            event?.flags = .maskCommand
+            event?.post(tap: .cghidEventTap)
+        }
+    }
+
+    @objc func remoteControlFromMenu() {
+        // Read again: it may have been turned on since the menu was built.
+        if rexRemoteControl { return }
+        openRexSettings()
     }
 
     func openNotificationSettings() {
@@ -622,6 +671,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             entry.target = self
             entry.tag = index
         }
+        if detailed, !rexRemoteControl {
+            let remote = menu.addItem(withTitle: "Turn On Remote Control in Rex…", action: #selector(remoteControlFromMenu), keyEquivalent: "")
+            remote.target = self
+            remote.toolTip = "Needed to go to an agent in another session. Rex → Settings → General → Remote Control."
+        }
         let settings = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: "")
         settings.submenu = settingsMenu(detailed: detailed)
         let test = menu.addItem(withTitle: "Test Roar", action: #selector(testRoar), keyEquivalent: "")
@@ -670,7 +724,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         banners = true
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             DispatchQueue.main.async {
                 self.bannersAllowed = granted
                 self.item.menu = self.menu()
