@@ -70,6 +70,18 @@ Then build the app from the clone:
 sh scripts/build-app.sh ~/Applications && open ~/Applications/"Rex Roar.app"
 ```
 
+### Nix
+
+The repo is a flake. It puts `roar-status` and `roar-usage` on your PATH, and the plugin
+files under `share/rex/rex-roar`:
+
+```sh
+nix profile add github:sudovinh/rex-roar
+```
+
+The app still needs Xcode's Swift, so build it as above. To work on rex-roar,
+`nix develop` gives you the dev tools; see [Development](docs/development.md).
+
 ## What you see
 
 | Rex | Meaning |
