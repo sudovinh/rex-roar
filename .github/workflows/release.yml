@@ -18,6 +18,8 @@ jobs:
   release:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ github.event.workflow_run.head_sha }}
@@ -72,3 +74,23 @@ jobs:
           git tag "v$VERSION"
           git push origin "v$VERSION"
           gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes
+
+  # Attach the built app, so a Mac without Xcode (or a Nix config) can install it. Built
+  # here, with no Rex installed, its icon is the paw print, not Rex's artwork.
+  app:
+    needs: release
+    if: needs.release.outputs.version != ''
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.release.outputs.version }}
+
+      - name: Build and attach the app
+        run: |
+          sh scripts/build-app.sh "$RUNNER_TEMP"
+          ditto -c -k --keepParent "$RUNNER_TEMP/Rex Roar.app" "RexRoar-$VERSION.zip"
+          gh release upload "v$VERSION" "RexRoar-$VERSION.zip"

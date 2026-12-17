@@ -55,6 +55,8 @@ pictures. The app draws them itself; nothing is recorded from the screen.
 Every pull request runs CI: lint, the format check, the Lua specs, the script tests and
 the Swift tests. When CI passes on `main`, the Release workflow sets `M.version`, tags the
 commit and publishes a GitHub release with notes made from the merged pull requests.
+Then it builds the app on macOS and attaches it as `RexRoar-X.Y.Z.zip`. That build has no
+Rex installed, so its icon is the paw print.
 
 A label on the pull request picks the size of the release:
 
