@@ -8,7 +8,6 @@
     let
       systems = [
         "aarch64-darwin"
-        "x86_64-darwin"
         "aarch64-linux"
         "x86_64-linux"
       ];
@@ -24,27 +23,59 @@
       ];
     in
     {
-      # The plugin files, plus roar-status and roar-usage on bin/. The app is not built
-      # here: it needs Xcode. Use `make app`.
-      packages = forAll (pkgs: {
-        default = pkgs.stdenvNoCC.mkDerivation {
-          pname = "rex-roar";
-          version = self.shortRev or self.dirtyShortRev or "dev";
-          src = self;
-          dontBuild = true;
-          installPhase = ''
-            mkdir -p $out/share/rex/rex-roar $out/bin
-            cp -r init.lua lua bin $out/share/rex/rex-roar/
-            ln -s $out/share/rex/rex-roar/bin/roar-status $out/bin/roar-status
-            ln -s $out/share/rex/rex-roar/bin/roar-usage $out/bin/roar-usage
-          '';
-          meta = {
-            description = "Rex plugin that shows your coding agents' status";
-            homepage = "https://github.com/sudovinh/rex-roar";
-            license = pkgs.lib.licenses.mit;
+      # The plugin files, plus roar-status and roar-usage on bin/. On macOS, `app` is the
+      # menu bar app from the latest release's zip: building it needs Xcode, so Nix doesn't.
+      # The Release workflow writes nix/app.json after it attaches the zip.
+      packages = forAll (
+        pkgs:
+        {
+          default = pkgs.stdenvNoCC.mkDerivation {
+            pname = "rex-roar";
+            version = self.shortRev or self.dirtyShortRev or "dev";
+            src = self;
+            dontBuild = true;
+            installPhase = ''
+              mkdir -p $out/share/rex/rex-roar $out/bin
+              cp -r init.lua lua bin $out/share/rex/rex-roar/
+              ln -s $out/share/rex/rex-roar/bin/roar-status $out/bin/roar-status
+              ln -s $out/share/rex/rex-roar/bin/roar-usage $out/bin/roar-usage
+            '';
+            meta = {
+              description = "Rex plugin that shows your coding agents' status";
+              homepage = "https://github.com/sudovinh/rex-roar";
+              license = pkgs.lib.licenses.mit;
+            };
           };
-        };
-      });
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+          app =
+            let
+              release = builtins.fromJSON (builtins.readFile ./nix/app.json);
+            in
+            pkgs.stdenvNoCC.mkDerivation {
+              pname = "rex-roar-app";
+              inherit (release) version;
+              src = pkgs.fetchurl {
+                url = "https://github.com/sudovinh/rex-roar/releases/download/v${release.version}/RexRoar-${release.version}.zip";
+                inherit (release) hash;
+              };
+              nativeBuildInputs = [ pkgs.unzip ];
+              sourceRoot = ".";
+              # Changing any file would break the app's signature.
+              dontFixup = true;
+              installPhase = ''
+                mkdir -p $out/Applications
+                cp -R "Rex Roar.app" $out/Applications/
+              '';
+              meta = {
+                description = "Menu bar app that shows the status of coding agents in Rex";
+                homepage = "https://github.com/sudovinh/rex-roar";
+                license = pkgs.lib.licenses.mit;
+                platforms = pkgs.lib.platforms.darwin;
+              };
+            };
+        }
+      );
 
       apps = forAll (pkgs: {
         roar-status = {

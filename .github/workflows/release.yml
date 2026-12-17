@@ -88,9 +88,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: v${{ needs.release.outputs.version }}
+          fetch-depth: 0
 
       - name: Build and attach the app
         run: |
           sh scripts/build-app.sh "$RUNNER_TEMP"
           ditto -c -k --keepParent "$RUNNER_TEMP/Rex Roar.app" "RexRoar-$VERSION.zip"
           gh release upload "v$VERSION" "RexRoar-$VERSION.zip"
+
+      # The flake's `app` package reads this, so `nix flake update` picks up the release.
+      # A push with the workflow's token starts no new run, so this makes no release.
+      - name: Point the flake at the new zip
+        run: |
+          hash="sha256-$(openssl dgst -sha256 -binary "RexRoar-$VERSION.zip" | base64)"
+          git fetch --quiet origin main
+          git checkout --quiet -B main origin/main
+          printf '{\n  "version": "%s",\n  "hash": "%s"\n}\n' "$VERSION" "$hash" > nix/app.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Flake: app $VERSION" nix/app.json
+          git push origin main

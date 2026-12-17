@@ -79,8 +79,10 @@ files under `share/rex/rex-roar`:
 nix profile add github:sudovinh/rex-roar
 ```
 
-The app still needs Xcode's Swift, so build it as above. To work on rex-roar,
-`nix develop` gives you the dev tools; see [Development](docs/development.md).
+On Apple Silicon, `.#app` is the menu bar app from the latest release. Add the flake as an
+input and install `rex-roar.packages.aarch64-darwin.app`; `nix flake update rex-roar` then
+brings the newest one. To work on rex-roar, `nix develop` gives you the dev tools; see
+[Development](docs/development.md).
 
 ## What you see
 
