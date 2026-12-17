@@ -12,6 +12,9 @@ make run        # build .build/Rex Roar.app and open it
 
 `flox activate -- make check` runs it in one go. Swift comes from Xcode, not from Flox.
 
+Nix works too: `nix develop -c make check` uses the same tools. `nix flake check` runs
+lint, the Lua specs and the script tests, and `nix run .#roar-status` runs the script.
+
 Layout:
 
 - `lua/rex-roar/status.lua` reads every terminal's status from Rex.
