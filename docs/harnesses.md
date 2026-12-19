@@ -46,10 +46,11 @@ source says it reports, and nobody has tried it with rex-roar yet.
 | Agent | Status | Notes |
 | --- | --- | --- |
 | Claude Code | Seen | 2.1.295 and later. |
-| Pi | Seen | 1.1.0 and later. "Working" is often missing because of a Rex bug. |
-| Codex CLI | Upstream | |
-| OpenCode | Upstream | Reports working, blocked and idle. No finished or failed yet. |
-| oh-my-pi | Upstream | Same missing "working" as Pi. |
+| Pi | Seen | 1.1.0 and later. 1.10.0 on Rex 1.0.1 showed "working" on every turn. |
+| Codex CLI | Upstream | Its source reports every state. Its login screen sends nothing. |
+| OpenCode | Seen | 2.6.5. Finished and failed need `"experimental": {"terminal-results": true}` in `~/.config/opencode/cli.json`. 1.x doesn't report. |
+| oh-my-pi | Upstream | Reported to Rex: its prompt marks can clear "working". |
+| Antigravity CLI | Upstream | 1.4.0 and later. Rex's `rex skill setup --agent agy` hook isn't needed for status. |
 | Crush | Upstream | |
 | Goose | Upstream | |
 | GitHub Copilot CLI | Upstream | 1.0.107 and later. |

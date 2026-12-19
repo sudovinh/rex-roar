@@ -195,8 +195,8 @@ rex.bind("cmd+shift+j", "roar_next")
 
 ## Supported agents
 
-Claude Code and Pi are tested. Codex, OpenCode, Crush, Goose, Copilot CLI, Grok Build,
-Hermes, Kiro and Qwen Code report to Rex on their own and should work. Gemini CLI, Droid
+Claude Code, Pi and OpenCode are tested. Codex, Antigravity CLI, Crush, Goose, Copilot
+CLI, Grok Build, Hermes, Kiro and Qwen Code report to Rex on their own and should work. Gemini CLI, Droid
 and Aider need a hook. [Supported agents](docs/harnesses.md) has the full list and the
 hook examples.
 
@@ -208,7 +208,7 @@ hook examples.
   settings. Without it, Rex comes to the front on the session it was showing.
 - Quiet While You Watch reads the session name from Rex's window title. macOS asks for
   Accessibility again after each rebuild, since the app is signed ad hoc.
-- Pi often shows no "working" state because of an open Rex bug. Blocked and finished work.
+- OpenCode shows finished and failed only with its **Terminal result badges** experiment on.
 
 ## Docs
 
