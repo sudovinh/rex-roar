@@ -42,6 +42,26 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(left.map(\.state), ["working", "blocked"])
     }
 
+    func testASeenBlockedReportStaysListedButStopsCounting() {
+        let all = rows("working", "blocked", "blocked")
+        let seen: Set = [all[1].key]
+        XCTAssertEqual(summarize(all, seen: seen), Summary(mood: .blocked, count: 1))
+        XCTAssertEqual(summarize(Array(all.prefix(2)), seen: seen), Summary(mood: .working, count: 0))
+        XCTAssertEqual(waiting(all, seen: seen).map(\.block_id), ["b2"])
+    }
+
+    func testANewBlockedReportCountsAgain() {
+        var row = rows("blocked")[0]
+        let seen: Set = [row.key]
+        row.updated_at = "later"
+        XCTAssertEqual(summarize([row], seen: seen), Summary(mood: .blocked, count: 1))
+    }
+
+    func testAWatchedWorkingRowStillWorks() {
+        let row = rows("working")[0]
+        XCTAssertEqual(summarize([row], seen: [row.key]), Summary(mood: .working, count: 0))
+    }
+
     func testANewReportFromASeenTerminalShowsAgain() {
         var row = rows("done")[0]
         let seen: Set = [row.key]
