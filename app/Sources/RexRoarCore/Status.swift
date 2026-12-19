@@ -197,8 +197,8 @@ public func appClient(_ data: Data, remote: Bool, rexPid: Int?) -> String? {
 }
 
 /// The rows still worth showing once you have looked at the ones in `seen`. A finished or
-/// failed agent has nothing more to say, so looking clears it. A blocked one stays until it
-/// is answered, and a working one until it stops.
+/// failed agent has nothing more to say, so looking clears it. A blocked one stays listed until
+/// it is answered, though `summarize` stops counting it, and a working one until it stops.
 public func unseen(_ rows: [Row], seen: Set<String>) -> [Row] {
     rows.filter { !(($0.state == "done" || $0.state == "error") && seen.contains($0.key)) }
 }
@@ -227,9 +227,16 @@ public func nextWaiting(_ rows: [Row], after last: String?) -> Row? {
     return waiting[(at + 1) % waiting.count]
 }
 
-public func summarize(_ rows: [Row]) -> Summary {
-    let blocked = rows.filter(\.needsYou).count
-    let done = rows.filter { $0.state == "done" }.count
+/// The rows that count toward the number and mood. A blocked report you have looked at
+/// stays listed, since it still waits on you, but no longer counts. A new report counts.
+public func waiting(_ rows: [Row], seen: Set<String>) -> [Row] {
+    rows.filter { $0.state != "working" && !seen.contains($0.key) }
+}
+
+public func summarize(_ rows: [Row], seen: Set<String> = []) -> Summary {
+    let counted = waiting(rows, seen: seen)
+    let blocked = counted.filter(\.needsYou).count
+    let done = counted.filter { $0.state == "done" }.count
     let mood: Mood =
         blocked > 0 ? .blocked : done > 0 ? .done : rows.contains { $0.state == "working" } ? .working : .idle
     return Summary(mood: mood, count: blocked + done)

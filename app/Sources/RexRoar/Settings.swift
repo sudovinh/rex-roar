@@ -133,9 +133,13 @@ extension AppDelegate {
         choices(
             "Banners for Finished Turns", Self.turnChoices.map(\.name),
             picked: Self.turnChoices.firstIndex { $0.seconds == minimumTurn } ?? 0, action: #selector(pickMinimumTurn))
+        // On by default, but nothing is marked until macOS allows it: say so, or it looks
+        // like looking at a pane does nothing.
+        let trusted = AXIsProcessTrusted()
         _ = toggle(
-            "Quiet While You Watch", #selector(toggleQuiet), quietWhileWatching && AXIsProcessTrusted(),
-            tip: "No sound or banner for the pane you are looking at in Rex, and it clears from the count. Needs Accessibility permission to read which session Rex shows.")
+            quietWhileWatching && !trusted ? "Quiet While You Watch: Allow Accessibility…" : "Quiet While You Watch",
+            #selector(toggleQuiet), quietWhileWatching && trusted,
+            tip: "No sound or banner for the pane you are looking at in Rex, and it clears from the count. Needs Accessibility permission to read which session Rex shows. After a rebuild, remove Rex Roar from the Accessibility list and add it again.")
         menu.addItem(.separator())
         choices("Jump to Next Waiting Hotkey", HotKey.choices.map(\.name), picked: hotKeyChoice, action: #selector(pickHotKey))
         let hosts = menu.addItem(withTitle: "Remote Hosts", action: nil, keyEquivalent: "")

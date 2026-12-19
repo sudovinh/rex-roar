@@ -33,7 +33,8 @@ short text:
 ```
 
 This sends a child record named `context` beside the agent's status. A reported value
-wins over one read from files. I haven't run this against a live agent yet.
+wins over one read from files. Tried by hand in a Claude Code pane: the record showed and
+the feed passed it on. `roar-status clear` removes it along with the status.
 
 An agent can also send it itself: `ESC ] 7501 ; state=idle:id=context:msg=<base64> ESC \`.
 
@@ -45,10 +46,11 @@ source says it reports, and nobody has tried it with rex-roar yet.
 | Agent | Status | Notes |
 | --- | --- | --- |
 | Claude Code | Seen | 2.1.295 and later. |
-| Pi | Seen | 1.1.0 and later. "Working" is often missing because of a Rex bug. |
-| Codex CLI | Upstream | |
-| OpenCode | Upstream | Reports working, blocked and idle. No finished or failed yet. |
-| oh-my-pi | Upstream | Same missing "working" as Pi. |
+| Pi | Seen | 1.1.0 and later. 1.10.0 on Rex 1.0.1 showed "working" on every turn. |
+| Codex CLI | Upstream | Its source reports every state. Its login screen sends nothing. |
+| OpenCode | Seen | 2.6.5. Finished and failed need `"experimental": {"terminal-results": true}` in `~/.config/opencode/cli.json`. 1.x doesn't report. |
+| oh-my-pi | Upstream | Reported to Rex: its prompt marks can clear "working". |
+| Antigravity CLI | Upstream | 1.4.0 and later. Rex's `rex skill setup --agent agy` hook isn't needed for status. |
 | Crush | Upstream | |
 | Goose | Upstream | |
 | GitHub Copilot CLI | Upstream | 1.0.107 and later. |
@@ -61,9 +63,8 @@ Tried one? Change its status to "Seen" in a pull request.
 
 ## Agents that need hooks
 
-These don't report, as far as their docs and source show. The examples below follow each
-agent's documented hook format but have **not been run**. If you get one working, please
-fix it here.
+These don't report, as far as their docs and source show. Each example says whether it
+has been run. If you get one working, please fix it here.
 
 `roar-status` is in the plugin's folder, beside your Rex `init.lua`. The examples assume
 `~/.config/rex/rex-roar/bin/roar-status`.
@@ -72,9 +73,15 @@ fix it here.
 
 `~/.gemini/settings.json` ([hook docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/index.md)):
 
+Run with 0.74.1: idle, working, finished and clear all showed. Blocked is not run yet; it
+needs a real model to ask for permission.
+
 ```json
 {
   "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status idle --app gemini" }] }
+    ],
     "BeforeAgent": [
       { "hooks": [{ "type": "command", "command": "~/.config/rex/rex-roar/bin/roar-status working --app gemini" }] }
     ],
@@ -91,11 +98,13 @@ fix it here.
 }
 ```
 
-No hook fires on a question or an error.
+No hook fires on a question or an error. A failed turn still runs `AfterAgent`, so it shows as
+finished.
 
 ### Factory Droid
 
-`~/.factory/hooks.json` ([hook docs](https://docs.factory.ai/cli/configuration/hooks-guide.md)):
+`~/.factory/hooks.json` ([hook docs](https://docs.factory.ai/cli/configuration/hooks-guide.md)).
+Not run: Droid needs a Factory login before it starts.
 
 ```json
 {
@@ -123,8 +132,12 @@ Aider has one hook, run when it finishes a reply and waits for you
 nothing else:
 
 ```sh
-aider --notifications-command "$HOME/.config/rex/rex-roar/bin/roar-status done --app aider"
+aider --notifications-command "$HOME/.config/rex/rex-roar/bin/roar-status done --app aider"; \
+  ~/.config/rex/rex-roar/bin/roar-status clear
 ```
+
+Run with 0.86.1: finished showed. The status stays after Aider quits, so the second line
+clears it.
 
 ### Amp
 

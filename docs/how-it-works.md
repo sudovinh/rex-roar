@@ -46,7 +46,7 @@ Rows are sorted: blocked and failed first, then finished, then working.
 
 | Mood | When |
 | --- | --- |
-| blocked | Any row is `blocked`, or an unseen row is `error`. |
+| blocked | An unseen row is `blocked` or `error`. |
 | done | Any unseen row is `done`. |
 | working | Any row is `working`. |
 | idle | Otherwise. |
@@ -68,13 +68,16 @@ next status change.
 ## Seen
 
 Rex does not clear `done` when you look at a pane, so the app keeps its own list. A row's
-key is `block_id|state|updated_at`. An entry is dropped when its terminal reports again. Going to an agent from the menu, a banner or
-`roar_next` marks it seen, and so does **Mark All as Seen**. A seen `done` or `error` row
-no longer counts. A `blocked` row always counts.
+key is `block_id|state|updated_at`. An entry is dropped when its terminal reports again.
+Going to an agent from the menu, a banner or `roar_next` marks it seen, and so does
+**Mark All as Seen**. A seen row no longer counts. A seen `done` or `error` row leaves the
+menu. A seen `blocked` row stays under Needs You, dimmed, since it still waits on you; its
+next report counts again.
 
-With **Quiet While You Watch** on, the pane you are looking at is seen as it happens: it
-makes no sound or banner, and a finished one leaves the count. The feed marks each
-session's focused pane (`focused`, from `session.view`). Rex doesn't say which session its
+With **Quiet While You Watch** on, as it is by default, the pane you are looking at is
+seen as it happens: it makes no sound or banner, and it leaves the count. It stays seen
+when you look away. The feed prints again when focus moves, and marks each session's
+focused pane (`focused`, from `session.view`). Rex doesn't say which session its
 app shows, so the app reads it from the title of Rex's front window, `tab - session`,
 with Accessibility permission, and matches it against every session's name. It checks
 the title once a second while Rex is in front. Nothing is marked without the permission,

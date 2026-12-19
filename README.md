@@ -93,8 +93,9 @@ brings the newest one. To work on rex-roar, `nix develop` gives you the dev tool
 | <img src="assets/working.gif" width="110" alt="working"> | An agent is working. Walking or thinking, with a blue speech bubble. |
 | <img src="assets/idle.gif" width="110" alt="idle"> | Nothing is running. Dimmed, asleep or blinking. |
 
-The menu lists each agent by session and task. Click one to go to its pane. Going to a
-finished or failed agent clears it from the count. A blocked one stays until you answer it.
+The menu lists each agent by session and task. Click one to go to its pane. Going to an
+agent clears it from the count. A finished or failed one leaves the menu; a blocked one
+stays listed, dimmed, until you answer it, and its next question counts again.
 
 **Snooze** hides a waiting agent for 15 minutes, an hour or until tomorrow morning. Hold
 Option on an agent to snooze it for an hour, or use the Snooze button on its banner. It
@@ -164,7 +165,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Sound** | Plays a sound when an agent gets blocked or fails. |
 | **Sounds** | A sound for each event: blocked, failed, finished (none by default) and an important session. |
 | **Important Sessions** | Agents in these sessions play the Important Session sound instead. |
-| **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and a finished one clears itself. Only while you are at the Mac, and only for this Mac's sessions. Needs Accessibility permission, which it asks for when you turn it on. |
+| **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and it clears from the count. Only while you are at the Mac, and only for this Mac's sessions. On by default, but needs Accessibility permission: until macOS allows it, the item reads "Allow Accessibility…". |
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
 | **Banners for Finished Turns** | Always, or only after a turn of 30 seconds, 1 minute or 5 minutes. A quick finish makes no sound or banner. |
 | **Jump to Next Waiting Hotkey** | Goes to the next agent that needs you, from any app. ⌃⌥⌘J on a new install. |
@@ -173,7 +174,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Animate** | Off holds Rex still, so only its sign and count change. macOS Reduce Motion does the same. |
 | **Hunt When Idle** | Off by default. Lets Rex [go hunting](#it-goes-hunting) along the menu bar. |
 | **Launch at Login** | Starts rex-roar when you log in. |
-| **Mark All as Seen** | Clears finished and failed agents from the count. |
+| **Mark All as Seen** | Clears every waiting agent from the count. |
 | **Test Roar** | Plays the blocked animation for a few seconds, with the sound and a sample banner if those are on. |
 | **Run Setup…** | Asks for banner permission and opens Notifications settings. Also shows where to turn on Remote Control in Rex (Settings → General → Remote Control), and opens Rex Settings if it is off. While it is off, the menu has **Turn On Remote Control in Rex…**. |
 
@@ -195,8 +196,8 @@ rex.bind("cmd+shift+j", "roar_next")
 
 ## Supported agents
 
-Claude Code and Pi are tested. Codex, OpenCode, Crush, Goose, Copilot CLI, Grok Build,
-Hermes, Kiro and Qwen Code report to Rex on their own and should work. Gemini CLI, Droid
+Claude Code, Pi and OpenCode are tested. Codex, Antigravity CLI, Crush, Goose, Copilot
+CLI, Grok Build, Hermes, Kiro and Qwen Code report to Rex on their own and should work. Gemini CLI, Droid
 and Aider need a hook. [Supported agents](docs/harnesses.md) has the full list and the
 hook examples.
 
@@ -208,7 +209,7 @@ hook examples.
   settings. Without it, Rex comes to the front on the session it was showing.
 - Quiet While You Watch reads the session name from Rex's window title. macOS asks for
   Accessibility again after each rebuild, since the app is signed ad hoc.
-- Pi often shows no "working" state because of an open Rex bug. Blocked and finished work.
+- OpenCode shows finished and failed only with its **Terminal result badges** experiment on.
 
 ## Docs
 

@@ -316,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func render(old: [Row], quiet: Set<String> = [""], lengths: [String: TimeInterval] = [:], woke: Set<String> = []) {
         guard let button = item.button else { return }
-        let now = summarize(rows)
+        let now = summarize(rows, seen: seen)
         mood = now.mood
         button.title = now.count > 0 ? " \(now.count)" : ""
         button.setAccessibilityLabel("Rex Roar: \(now.count) waiting")
@@ -590,8 +590,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 entry.keyEquivalentModifierMask = []
                 entry.target = self
                 entry.representedObject = row.block_id
-                // Waiting more than half an hour: dimmed, so the fresh ones stand out.
-                if isStale(row, now: now, after: 1800) {
+                // Waiting more than half an hour, or blocked and already looked at: dimmed,
+                // so the fresh ones stand out.
+                if isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
                     entry.attributedTitle = NSAttributedString(
                         string: entry.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor])
                 }
@@ -652,7 +653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
         }
-        if rows.contains(where: { $0.state == "done" || $0.state == "error" }) {
+        if !waiting(rows, seen: seen).isEmpty {
             let clear = menu.addItem(withTitle: "Mark All as Seen", action: #selector(markAllSeen), keyEquivalent: "")
             clear.target = self
         }
