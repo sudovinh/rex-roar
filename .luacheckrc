@@ -5,7 +5,8 @@ exclude_files = { ".lua/**", ".luarocks/**", ".install/**", ".build/**", ".flox/
 
 files["spec"] = { std = "+busted" }
 
--- Only this file may use the Rex runtime.
+-- Only these files may use the Rex runtime.
 files["lua/rex-roar/init.lua"] = { read_globals = { "rex" } }
 files["lua/rex-roar/feed.lua"] = { read_globals = { "rex" } }
+files["lua/rex-roar/list.lua"] = { read_globals = { "rex" } }
 files["spec/init_spec.lua"] = { globals = { "rex" } }

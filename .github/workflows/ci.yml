@@ -49,9 +49,10 @@ jobs:
 
       - name: Install scripts
         run: |
-          shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status spec/*.sh
+          shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status bin/roar-list spec/*.sh
           sh spec/install_test.sh
           sh spec/roar_status_test.sh
+          sh spec/roar_list_test.sh
           sh spec/next_version_test.sh
           sh spec/sign_app_test.sh
 

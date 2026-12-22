@@ -1,0 +1,40 @@
+#!/bin/sh
+# Prints the status of every agent in Rex once, most urgent first:
+#   roar-list            one line each: state session pane app message
+#   roar-list --json     one JSON line, the same as the menu bar app reads
+#   roar-list -S HOST    a remote Rex server
+set -eu
+
+usage() {
+  echo "usage: roar-list [--json] [-S HOST]" >&2
+  exit 2
+}
+
+JSON=
+HOST=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --json) JSON=1; shift ;;
+    -S | --server) [ $# -ge 2 ] || usage; HOST=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+# list.lua sits in lua/rex-roar beside this bin folder. Follow symlinks to find it.
+SELF=$0
+while [ -L "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *) SELF=$(dirname "$SELF")/$LINK ;;
+  esac
+done
+LIST=$(cd "$(dirname "$SELF")/../lua/rex-roar" && pwd)/list.lua
+
+# `rex do --all` says it is listening on stderr; only errors are worth showing.
+ERR=$(mktemp "${TMPDIR:-/tmp}/roar-list.XXXXXX")
+trap 'rm -f "$ERR"' EXIT
+CODE=0
+rex ${HOST:+-S "$HOST"} "do" "$LIST" --all ${JSON:+json=true} 2>"$ERR" || CODE=$?
+grep -v '^listening:' "$ERR" >&2 || true
+exit "$CODE"

@@ -97,4 +97,20 @@ function M.snapshot(rex)
   return rows, names
 end
 
+-- One line per row for people: state, session, pane, app, message. A missing field is "-".
+function M.lines(rows)
+  local out = {}
+  for _, r in ipairs(rows) do
+    local msg = r.msg and (" " .. r.msg:gsub("%s+", " ")) or ""
+    out[#out + 1] = ("%s %s %s %s%s\n"):format(
+      r.state,
+      r.session or "-",
+      r.label or "-",
+      r.app or "-",
+      msg
+    )
+  end
+  return table.concat(out)
+end
+
 return M

@@ -133,3 +133,26 @@ describe("status.snapshot", function()
     assert.same({}, status.snapshot(helper.fake_rex({})))
   end)
 end)
+
+describe("status.lines", function()
+  it("prints one line per agent: state, session, pane, app, message", function()
+    local rows = {
+      { state = "blocked", session = "work", label = "shell", app = "claude-code", msg = "rm?" },
+      { state = "done", session = "home", label = "logs", app = "pi" },
+      { state = "working", session = "home" },
+    }
+    assert.same(
+      "blocked work shell claude-code rm?\ndone home logs pi\nworking home - -\n",
+      status.lines(rows)
+    )
+  end)
+
+  it("keeps a message on one line", function()
+    local rows = { { state = "done", session = "s", label = "p", app = "a", msg = "a\nb" } }
+    assert.same("done s p a a b\n", status.lines(rows))
+  end)
+
+  it("prints nothing when there are no agents", function()
+    assert.same("", status.lines({}))
+  end)
+end)

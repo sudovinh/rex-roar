@@ -23,7 +23,7 @@
       ];
     in
     {
-      # The plugin files, plus roar-status and roar-usage on bin/. On macOS, `app` is the
+      # The plugin files, plus roar-status, roar-usage and roar-list on bin/. On macOS, `app` is the
       # menu bar app from the latest release's zip: building it needs Xcode, so Nix doesn't.
       # The Release workflow writes nix/app.json after it attaches the zip.
       packages = forAll (
@@ -39,6 +39,7 @@
               cp -r init.lua lua bin $out/share/rex/rex-roar/
               ln -s $out/share/rex/rex-roar/bin/roar-status $out/bin/roar-status
               ln -s $out/share/rex/rex-roar/bin/roar-usage $out/bin/roar-usage
+              ln -s $out/share/rex/rex-roar/bin/roar-list $out/bin/roar-list
             '';
             meta = {
               description = "Rex plugin that shows your coding agents' status";
@@ -88,6 +89,11 @@
           program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/roar-usage";
           meta.description = "Save Claude Code plan limits from its status line";
         };
+        roar-list = {
+          type = "app";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/roar-list";
+          meta.description = "Print every agent's status in Rex once";
+        };
       });
 
       devShells = forAll (pkgs: {
@@ -110,10 +116,11 @@
               export HOME=$TMPDIR
               luacheck .
               stylua --check .
-              shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status bin/roar-usage spec/*.sh
+              shellcheck -S warning install.sh uninstall.sh scripts/*.sh bin/roar-status bin/roar-usage bin/roar-list spec/*.sh
               busted
               sh spec/install_test.sh
               sh spec/roar_status_test.sh
+              sh spec/roar_list_test.sh
               sh spec/next_version_test.sh
               touch $out
             '';
