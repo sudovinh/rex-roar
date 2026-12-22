@@ -1,9 +1,11 @@
 #!/bin/sh
 # Install or update rex-roar:
 #   curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/install.sh | sh
-# Options (after `sh -s --` when piped): --yes, --no-reload, --no-app.
+# Options (after `sh -s --` when piped): --yes, --no-reload, --no-app, --build.
 # Clones the plugin beside init.lua, adds a marked setup block to init.lua, checks the
-# config, reloads Rex, then builds the menu bar app into ~/Applications and opens it.
+# config, reloads Rex, then installs the menu bar app into ~/Applications and opens it.
+# The app is the release's signed zip, checked before it goes in. --build builds it from
+# the clone instead (needs Swift).
 # Run it again to update. uninstall.sh takes it back out.
 set -eu
 
@@ -16,16 +18,18 @@ BEGIN_MARK='-- rex-roar:begin'
 END_MARK='-- rex-roar:end'
 YES=0
 RELOAD=1
-BUILD_APP=1
+APP=1
+BUILD=0
 APPS=${REX_ROAR_APPS:-$HOME/Applications}
 
 for arg in "$@"; do
   case $arg in
     -y | --yes) YES=1 ;;
     --no-reload) RELOAD=0 ;;
-    --no-app) BUILD_APP=0 ;;
+    --no-app) APP=0 ;;
+    --build) BUILD=1 ;;
     -h | --help)
-      echo "usage: install.sh [--yes] [--no-reload] [--no-app]"
+      echo "usage: install.sh [--yes] [--no-reload] [--no-app | --build]"
       exit 0
       ;;
     *)
@@ -125,8 +129,9 @@ OLD_HEAD=
 CLONED=0
 # A run that stops before the config check has passed leaves nothing new behind.
 tmp=
+work=
 SETTLED=0
-trap '[ -z "$tmp" ] || rm -rf "$tmp"; [ "$SETTLED" = 1 ] || [ "$CLONED" = 0 ] || rm -rf "$DEST"' EXIT
+trap '[ -z "$tmp" ] || rm -rf "$tmp"; [ -z "$work" ] || rm -rf "$work"; [ "$SETTLED" = 1 ] || [ "$CLONED" = 0 ] || rm -rf "$DEST"' EXIT
 if [ -d "$DEST/.git" ]; then
   origin=$(git -C "$DEST" remote get-url origin 2>/dev/null || true)
   case $origin in
@@ -226,18 +231,79 @@ else
   say "Run 'rex config reload' to load it."
 fi
 
-if [ "$BUILD_APP" = 0 ]; then
-  say "Done. Skipped the menu bar app."
-elif [ "$(uname)" != Darwin ] || ! command -v swift >/dev/null 2>&1; then
-  say "Done, without the menu bar app: it needs macOS 14 and Swift (xcode-select --install)."
-else
+# The release app: signed with our Developer ID, notarized, for this version.
+TEAM_ID=3EG86HNY22
+BUNDLE_ID=com.sudovinh.rex-roar
+check_app() { # APP VERSION
+  codesign --verify --strict "$1" >&2 || {
+    say "the app's signature is not valid" >&2
+    return 1
+  }
+  sig=$(codesign -dv "$1" 2>&1) || return 1
+  printf '%s\n' "$sig" | grep -qx "TeamIdentifier=$TEAM_ID" || {
+    say "the app is not signed by team $TEAM_ID" >&2
+    return 1
+  }
+  printf '%s\n' "$sig" | grep -qx "Identifier=$BUNDLE_ID" || {
+    say "the app is not $BUNDLE_ID" >&2
+    return 1
+  }
+  v=$(plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null) || v=
+  [ "$v" = "$2" ] || {
+    say "the app is version '$v', not $2" >&2
+    return 1
+  }
+  spctl --assess --type execute "$1" >&2 || {
+    say "Gatekeeper rejects the app" >&2
+    return 1
+  }
+}
+
+# Download the zip for the clone's release into WORK, check it, and swap it in. The old
+# app stays until the new one has passed every check.
+install_release() {
+  tag=$(git -C "$DEST" tag --points-at HEAD -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1 || true)
+  [ -n "$tag" ] || die "$DEST is not at a release, so there is no app to download; run again with --build to build it"
+  version=${tag#v}
+  url=${REPO%.git}/releases/download/$tag/RexRoar-$version.zip
+  say "Downloading Rex Roar $version"
+  mkdir -p "$APPS"
+  # Beside the app, so the swap is a rename on one disk.
+  work=$(mktemp -d "$APPS/.rex-roar.XXXXXX")
+  curl -fsSL --proto =https --proto-redir =https -o "$work/app.zip" "$url" || die "could not download $url"
+  mkdir "$work/x"
+  ditto -x -k "$work/app.zip" "$work/x" || die "could not unzip $url"
+  [ -d "$work/x/Rex Roar.app" ] || die "$url has no Rex Roar.app"
+  check_app "$work/x/Rex Roar.app" "$version" || die "the downloaded app failed its checks; kept the old one"
+  if [ -e "$APPS/Rex Roar.app" ]; then
+    mv "$APPS/Rex Roar.app" "$work/old.app"
+  fi
+  mv "$work/x/Rex Roar.app" "$APPS/Rex Roar.app" || {
+    [ ! -e "$work/old.app" ] || mv "$work/old.app" "$APPS/Rex Roar.app"
+    die "could not move the app into $APPS"
+  }
+  rm -rf "$work"
+  work=
+}
+
+build_app() {
   say "Building the menu bar app (about a minute the first time)"
   mkdir -p "$APPS"
-  # The log stays out of the clone, where it would count as a local change. The old app
-  # keeps running until the new one has built.
+  # The log stays out of the clone, where it would count as a local change.
   LOG=$(mktemp)
   sh "$DEST/scripts/build-app.sh" "$APPS" >/dev/null 2>"$LOG" || die "the app did not build; see $LOG"
   rm -f "$LOG"
+}
+
+if [ "$APP" = 0 ]; then
+  say "Done. Skipped the menu bar app."
+elif [ "$(uname)" != Darwin ]; then
+  say "Done, without the menu bar app: it needs macOS 14."
+elif [ "$BUILD" = 1 ] && ! command -v swift >/dev/null 2>&1; then
+  die "--build needs Swift (xcode-select --install)"
+else
+  # The old app keeps running until the new one is in place.
+  if [ "$BUILD" = 1 ]; then build_app; else install_release; fi
   pkill -f "$APPS/Rex Roar.app/Contents/MacOS/RexRoar" 2>/dev/null || true
   # Wait for the old one to go, or `open` may only bring it to the front as it quits.
   n=0
