@@ -1,7 +1,7 @@
 -- rex-roar: palette actions for the Rex Roar menu bar app. Call setup() from your Rex init.lua.
 local M = {}
 
-M.version = "0.2.4"
+M.version = "0.2.5"
 
 local APP = "Rex Roar"
 
