@@ -53,6 +53,7 @@ jobs:
           sh spec/install_test.sh
           sh spec/roar_status_test.sh
           sh spec/next_version_test.sh
+          sh spec/sign_app_test.sh
 
   app:
     runs-on: macos-15

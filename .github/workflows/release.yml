@@ -15,6 +15,8 @@ concurrency: release
 
 jobs:
   release:
+    # Only a push to main releases. This check, and workflow_run always running main's
+    # copy of this file, is what keeps pull requests and forks away from the secrets.
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -83,8 +85,8 @@ jobs:
   # here, with no Rex installed, its icon is the paw print, not Rex's artwork.
   #
   # Signed with the Developer ID and notarized, so macOS keeps the Accessibility grant
-  # across updates. The secrets live in the `release` environment, which only `main` can
-  # use, and only the signing step reads them: the build runs first, without them.
+  # across updates. The secrets live in the `release` environment, so no other workflow
+  # or branch can use them, and only the signing step reads them, after the build.
   app:
     needs: release
     if: needs.release.outputs.version != ''
