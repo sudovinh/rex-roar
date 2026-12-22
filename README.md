@@ -165,6 +165,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Sound** | Plays a sound when an agent gets blocked or fails. |
 | **Sounds** | A sound for each event: blocked, failed, finished (none by default) and an important session. |
 | **Important Sessions** | Agents in these sessions play the Important Session sound instead. |
+| **Quiet Panes** | Panes or tabs whose label starts with one of these make no sound or banner, and their finishes and failures don't count. A blocked one still counts. They stay in the menu, dimmed and tagged "quiet". `↳` by default, for subagent tabs. Empty turns it off. |
 | **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and it clears from the count. Only while you are at the Mac, and only for this Mac's sessions. On by default, but needs Accessibility permission: until macOS allows it, the item reads "Allow Accessibility…". |
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
 | **Banners for Finished Turns** | Always, or only after a turn of 30 seconds, 1 minute or 5 minutes. A quick finish makes no sound or banner. |
