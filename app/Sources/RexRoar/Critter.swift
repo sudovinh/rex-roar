@@ -11,16 +11,12 @@ struct Pose: Equatable {
     /// The mood is told by a small sign, never by the body's colour: a speech bubble while
     /// working, a check when done, a blinking dot when an agent needs you.
     enum Badge: Equatable { case bubble(dots: Int), check(up: Bool), signal(on: Bool) }
-    /// `body` is one colour, the menu bar's own, like a system icon. `logo` takes each
-    /// pixel's colour from Rex's own logo; only the app icon uses it.
-    enum Color { case body, logo }
 
     var dx = 0, dy = 0
     var eyes = Eyes.open(dx: 0, dy: 0)
     var mouthOpen = false
     /// Sound waves coming out of an open mouth, 0 to 2.
     var waves = 0
-    var color = Color.body
     var badge: Badge?
     var dimmed = false
     /// Standing on two legs, which lifts the body. One foot is up mid-step.
@@ -199,8 +195,6 @@ struct Critter {
     let eye: [(x: Int, y: Int)]
     /// The first row of the jaw. It and the rows below drop when the mouth opens.
     let jaw: Int
-    /// Each sprite pixel's colour in Rex's full-colour logo, where known.
-    let logo: [[NSColor?]]
 
     /// `image` sampled on a grid four times finer than the sprite, cropped to its drawn
     /// part. Nil where it is transparent.
@@ -232,9 +226,7 @@ struct Critter {
         return out
     }
 
-    /// `colors` is the full-colour logo. Each sprite pixel takes its colour from the same
-    /// spot there, for `Pose.Color.logo`.
-    init(glyph: NSImage, colors: NSImage? = nil) {
+    init(glyph: NSImage) {
         let n = Self.size
         /// The fine samples that fall in one sprite pixel.
         func samples(_ grid: [[NSColor?]], _ x: Int, _ y: Int) -> [NSColor] {
@@ -242,15 +234,6 @@ struct Critter {
         }
         let shape = Self.sample(glyph)
         var cells = (0..<n).map { y in (0..<n).map { x in samples(shape, x, y).count >= 8 } }
-        let paint = colors.map(Self.sample)
-        logo = (0..<n).map { y in (0..<n).map { x -> NSColor? in
-            guard let found = paint.map({ samples($0, x, y) }), !found.isEmpty else { return nil }
-            let count = CGFloat(found.count)
-            return NSColor(
-                deviceRed: found.map(\.redComponent).reduce(0, +) / count,
-                green: found.map(\.greenComponent).reduce(0, +) / count,
-                blue: found.map(\.blueComponent).reduce(0, +) / count, alpha: 1)
-        } }
 
         // The eye is whatever empty cells can't be reached from the edge.
         var outside = [[Bool]](repeating: [Bool](repeating: false, count: n), count: n)
@@ -276,23 +259,9 @@ struct Critter {
         self.jaw = jaw
     }
 
-    private static func rgb(_ hex: UInt32) -> NSColor {
-        NSColor(
-            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-
-    private static let ink = rgb(0x1F2328)
-
-    /// Fill and outline. The body is the menu bar's text colour, so it is dark on a light
-    /// bar and light on a dark one, like the system's own icons.
-    private static func paint(_ color: Pose.Color) -> (fill: NSColor, rim: NSColor) {
-        switch color {
-        case .body: (.labelColor, .labelColor)
-        // Only for pixels the logo has no colour for.
-        case .logo: (rgb(0xE879F9), rgb(0x86198F))
-        }
-    }
+    /// The body is the menu bar's text colour, so it is dark on a light bar and light on a
+    /// dark one, like the system's own icons.
+    private static let fill = NSColor.labelColor
 
     /// `scale` is points per sprite pixel. `appearance` is the one to draw in, such as the
     /// menu bar's; nil uses the current one.
@@ -327,24 +296,19 @@ struct Critter {
             context?.translateBy(x: 2 * middle, y: 0)
             context?.scaleBy(x: -1, y: 1)
         }
-        let (fill, rim) = Self.paint(pose.color)
+        let fill = Self.fill, rim = Self.fill
         // An open mouth drops the jaw one row.
         func drop(_ y: Int) -> Int { pose.mouthOpen && y >= jaw ? 1 : 0 }
         func filled(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < n && y < n && body[y][x] }
 
         // In the one-colour body the eye is a hole, as in a system icon.
-        let branded = pose.color == .logo
         let socket = Set(eye.map { $0.y * n + $0.x })
-        for y in 0..<n { for x in 0..<n where body[y][x] && (branded || pose.ghost || !socket.contains(y * n + x)) {
+        for y in 0..<n { for x in 0..<n where body[y][x] && (pose.ghost || !socket.contains(y * n + x)) {
             let edge = !filled(x - 1, y) || !filled(x + 1, y) || !filled(x, y - 1) || !filled(x, y + 1)
             if pose.ghost {
                 if edge { px(ox + x, oy + y, 1, 1, NSColor.secondaryLabelColor.withAlphaComponent(0.35)) }
             } else {
-                var color = edge ? rim : fill
-                if pose.color == .logo, let own = logo[y][x] {
-                    color = edge ? own.blended(withFraction: 0.3, of: .black) ?? own : own
-                }
-                px(ox + x, oy + y + drop(y), 1, 1, color)
+                px(ox + x, oy + y + drop(y), 1, 1, edge ? rim : fill)
             }
         } }
         if pose.ghost { return }
@@ -355,11 +319,10 @@ struct Critter {
         if pose.mouthOpen, let hinge = body[jaw].firstIndex(of: true) {
             // Keep the back of the head joined to the dropped jaw.
             px(ox + hinge, oy + jaw, 2, 1, rim)
-            if branded { px(ox + hinge + 2, oy + jaw, 2, 1, Self.ink) }
         }
 
         let xs = eye.map(\.x), ys = eye.map(\.y)
-        if !branded, let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() {
+        if let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() {
             // The eye is a hole. A pupil is a dot of body inside it; shut, the hole is a slit.
             switch pose.eyes {
             case .open(let dx, let dy):
@@ -372,25 +335,11 @@ struct Critter {
             case .wide:
                 break
             }
-        } else if let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() {
-            // The app icon's eye: a white socket with a pupil.
-            for cell in eye { px(ox + cell.x, oy + cell.y, 1, 1, .white) }
-            switch pose.eyes {
-            case .open(let dx, let dy):
-                let x = min(max((x0 + x1 + 1) / 2 + dx, x0), x1), y = min(max((y0 + y1 + 1) / 2 + dy, y0), y1)
-                px(ox + x, oy + y, 1, 1, Self.ink)
-            case .closed:
-                for cell in eye { px(ox + cell.x, oy + cell.y, 1, 1, cell.y == y1 ? Self.ink : fill) }
-            case .happy:
-                for cell in eye { px(ox + cell.x, oy + cell.y, 1, 1, cell.y == y0 ? Self.ink : fill) }
-            case .wide:
-                for cell in eye { px(ox + cell.x, oy + cell.y, 1, 1, Self.ink) }
-            }
         }
 
         // Sound waves in the gap the open mouth leaves under the head.
         let mouthX = ox + (body[jaw].lastIndex(of: true) ?? n / 2) + 2
-        let wave = branded ? NSColor(white: 1, alpha: 0.9) : NSColor.systemOrange
+        let wave = NSColor.systemOrange
         if pose.waves > 0 { px(mouthX, oy + jaw, 1, 2, wave) }
         if pose.waves > 1 { px(mouthX + 2, oy + jaw - 1, 1, 4, wave) }
 
@@ -411,48 +360,6 @@ struct Critter {
         case nil:
             break
         }
-    }
-
-    /// The app's icon: Rex mid-roar in its own logo colours on a dark tile, with a bell,
-    /// `side` pixels square. Drawn from the
-    /// sprite, so it is made on the machine that builds the app and no artwork is stored.
-    func appIcon(side: Int) -> NSBitmapImageRep? {
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
-            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-        else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGraphicsContext.current?.imageInterpolation = .none
-        let unit = CGFloat(side) / 1024
-        // Apple's icon grid: an 824-point tile in a 1024-point canvas.
-        let tile = NSRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
-        let shape = NSBezierPath(roundedRect: tile, xRadius: 185 * unit, yRadius: 185 * unit)
-        NSGradient(starting: Self.rgb(0x343B4A), ending: Self.rgb(0x12151B))?.draw(in: shape, angle: -90)
-        var pose = Pose()
-        pose.color = .logo
-        pose.eyes = .wide
-        pose.mouthOpen = true
-        pose.waves = 2
-        // The roar, waves included, is 19 sprite pixels wide and 14 tall, starting at column 2.
-        let pixel = (36 * unit).rounded(.down)
-        let picture = image(pose, scale: max(pixel, 1))
-        picture.draw(at: NSPoint(
-            x: tile.midX - (2 + 19.0 / 2) * max(pixel, 1),
-            y: tile.midY - picture.size.height + (CGFloat(Self.lift) + 7) * max(pixel, 1)),
-            from: .zero, operation: .sourceOver, fraction: 1)
-        // A bell in the corner: this app is the one that tells you an agent needs you.
-        let bell = ["...#...", "..###..", ".#####.", ".#####.", ".#####.", "#######", "...o..."]
-        let dot = max((30 * unit).rounded(.down), 1)
-        let corner = NSPoint(x: tile.maxX - 95 * unit - 7 * dot, y: tile.maxY - 95 * unit)
-        for (y, row) in bell.enumerated() {
-            for (x, cell) in row.enumerated() where cell != "." {
-                (cell == "#" ? Self.rgb(0xFACC15) : Self.rgb(0xF59E0B)).setFill()
-                NSRect(x: corner.x + CGFloat(x) * dot, y: corner.y - CGFloat(y + 1) * dot, width: dot, height: dot).fill()
-            }
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        return rep
     }
 
     /// Every loop as a strip of frames, one loop per row, for checking the drawing by eye:

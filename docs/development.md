@@ -50,7 +50,7 @@ To see a status without an agent, run this in any Rex terminal:
 printf '\033]7501;state=blocked:kind=question:app=test\033\\'; sleep 20
 ```
 
-After changing how Rex is drawn, run `make icon` and `make gifs` to redraw the README's
+After changing the icon or how Rex is drawn, run `make icon` and `make gifs` to redraw the README's
 pictures. The app draws them itself; nothing is recorded from the screen.
 
 ## Releases
@@ -60,8 +60,7 @@ the Swift tests. When CI passes on `main`, the Release workflow sets `M.version`
 commit and drafts a GitHub release with notes made from the merged pull requests.
 Then it builds and signs the app on macOS, attaches it as `RexRoar-X.Y.Z.zip`, publishes
 the release, and commits the zip's
-version and hash to `nix/app.json` for the flake's `app` package. That build has no Rex
-installed, so its icon is the paw print.
+version and hash to `nix/app.json` for the flake's `app` package.
 
 A label on the pull request picks the size of the release:
 

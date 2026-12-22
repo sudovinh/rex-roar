@@ -17,7 +17,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/RexRoar" "$APP/Contents/MacOS/RexRoar"
 cp "$ROOT/lua/rex-roar/feed.lua" "$ROOT/lua/rex-roar/status.lua" "$APP/Contents/Resources/"
-# The icon is drawn by the app itself, from the Rex installed on this machine.
+# The icon is drawn by the app itself, the same on every machine.
 ICONSET=$(mktemp -d)/AppIcon.iconset
 "$APP/Contents/MacOS/RexRoar" --icon "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
