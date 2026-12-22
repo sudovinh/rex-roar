@@ -70,3 +70,21 @@ A label on the pull request picks the size of the release:
 
 A push straight to `main` counts as a patch. The workflow pushes a `Release X.Y.Z` commit
 to `main`, so a branch rule that blocks pushes has to let GitHub Actions through.
+
+### Signing
+
+The release app is signed with a Developer ID and notarized by `scripts/sign-app.sh`, so
+macOS keeps its Accessibility grant across updates and Gatekeeper opens it. Local builds
+stay signed ad hoc.
+
+- The six secrets (`MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `ASC_KEY_P8`,
+  `ASC_KEY_ID`, `ASC_ISSUER_ID`) are in the `release` environment, which only `main` can
+  use. Pull requests, forks and other branches never see them.
+- Only the signing step reads them, after the build. They go into a private temp folder
+  and a throwaway keychain that are removed when it ends, and are never printed.
+- The app is signed with the hardened runtime and no entitlements. The script checks the
+  team ID, Apple's notarization, the stapled ticket and Gatekeeper before the zip is made.
+- Actions in the Release workflow are pinned to a commit. Each zip gets a build
+  attestation: `gh attestation verify RexRoar-X.Y.Z.zip -R sudovinh/rex-roar`.
+- The certificate expires on 2028-01-20. Renew it before then and update the two
+  `MACOS_CERT_*` secrets. If a key leaks, revoke it at developer.apple.com and replace it.

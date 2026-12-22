@@ -207,8 +207,9 @@ hook examples.
   under **Remote Hosts**. Remote hosts are untested.
 - Clicking an agent in another session needs **Remote Control** turned on in Rex's
   settings. Without it, Rex comes to the front on the session it was showing.
-- Quiet While You Watch reads the session name from Rex's window title. macOS asks for
-  Accessibility again after each rebuild, since the app is signed ad hoc.
+- Quiet While You Watch reads the session name from Rex's window title. The release app
+  keeps its Accessibility permission across updates. An app built by `install.sh` is
+  signed ad hoc, so macOS asks again after each rebuild.
 - OpenCode shows finished and failed only with its **Terminal result badges** experiment on.
 
 ## Docs
