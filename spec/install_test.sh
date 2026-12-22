@@ -217,6 +217,103 @@ chmod +x "$TMP/l/bin/rex"
 expect "uninstall refuses when the config still needs the clone" sh -c '! PATH="$2:$PATH" $SH "$1/uninstall.sh" --yes --no-reload </dev/null >/dev/null 2>&1' _ "$ROOT" "$TMP/l/bin"
 expect "clone put back" [ -f "$TMP/l/rex-roar/lua/rex-roar/init.lua" ]
 
+# The app comes from the release zip, checked before it replaces anything. Needs macOS's
+# codesign and ditto. Fake curl, spctl and open; nothing touches the network.
+if [ "$(uname)" = Darwin ]; then
+  export REX_CONFIG="$TMP/m/init.lua"
+  S=$TMP/m/bin
+  mkdir -p "$S" "$TMP/m/zips"
+  # A zip of an ad hoc signed app with this bundle id and VERSION. TAMPER changes it
+  # after signing.
+  fakezip() { # NAME VERSION [TAMPER]
+    a="$TMP/m/build/$1/Rex Roar.app"
+    mkdir -p "$a/Contents/MacOS"
+    printf '#!/bin/sh\nsleep 0\n' >"$a/Contents/MacOS/RexRoar"
+    chmod +x "$a/Contents/MacOS/RexRoar"
+    cat >"$a/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>RexRoar</string>
+  <key>CFBundleIdentifier</key><string>com.sudovinh.rex-roar</string>
+  <key>CFBundleShortVersionString</key><string>$2</string>
+</dict></plist>
+PLIST
+    codesign --force --sign - "$a" 2>/dev/null
+    [ -z "${3:-}" ] || echo '# changed' >>"$a/Contents/MacOS/RexRoar"
+    ditto -c -k --keepParent "$a" "$TMP/m/zips/$1.zip"
+  }
+  fakezip good 0.0.2
+  fakezip old 0.0.1
+  fakezip tampered 0.0.2 yes
+  cat >"$S/curl" <<'STUB'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+  case $1 in -o) out=$2; shift ;; -*) ;; *) url=$1 ;; esac
+  shift
+done
+echo "$url" >"$FAKE_LOG.url"
+cp "$FAKE_ZIP" "$out"
+STUB
+  printf '#!/bin/sh\nexit "${FAKE_SPCTL:-0}"\n' >"$S/spctl"
+  printf '#!/bin/sh\necho "$*" >"$FAKE_LOG.open"\n' >"$S/open"
+  # Our team's signature, faked: the real codesign, reporting team 3EG86HNY22.
+  mkdir -p "$TMP/m/team"
+  cat >"$TMP/m/team/codesign" <<'STUB'
+#!/bin/sh
+out=$(/usr/bin/codesign "$@" 2>&1) && status=0 || status=$?
+printf '%s\n' "$out" | sed 's/^TeamIdentifier=.*/TeamIdentifier=3EG86HNY22/' >&2
+exit "$status"
+STUB
+  chmod +x "$S"/* "$TMP/m/team/codesign"
+  export FAKE_LOG="$TMP/m/log"
+  APP="$REX_ROAR_APPS/Rex Roar.app"
+  SPCTL=0
+  install_app() { # ZIP [STUB DIR...]
+    FAKE_ZIP="$TMP/m/zips/$1.zip"
+    shift
+    p=$S
+    for d in "$@"; do p=$d:$p; done
+    FAKE_ZIP=$FAKE_ZIP FAKE_SPCTL=$SPCTL PATH="$p:$PATH" "$SH" "$ROOT/install.sh" --yes --no-reload </dev/null >"$TMP/out" 2>&1
+  }
+  installs_fail() { ! install_app "$@"; }
+  app_version() { plutil -extract CFBundleShortVersionString raw -o - "$APP/Contents/Info.plist"; }
+  no_leftovers() { [ "$(find "$REX_ROAR_APPS" -mindepth 1 -maxdepth 1 ! -name 'Rex Roar.app' | wc -l)" -eq 0 ]; }
+
+  rm -rf "$REX_ROAR_APPS"
+  expect "installs the release app" install_app good "$TMP/m/team"
+  expect "app at the release version" [ "$(app_version)" = 0.0.2 ]
+  expect "downloads the zip for the cloned tag" grep -q '/releases/download/v0.0.2/RexRoar-0.0.2.zip$' "$FAKE_LOG.url"
+  expect "opens the app" grep -qF "$APP" "$FAKE_LOG.open"
+  expect "leaves no temp files" no_leftovers
+
+  # Each bad zip fails and keeps the old app.
+  rm -rf "$APP"
+  ditto -x -k "$TMP/m/zips/old.zip" "$REX_ROAR_APPS"
+  expect "refuses an app from another team" installs_fail good
+  expect "old app kept (team)" [ "$(app_version)" = 0.0.1 ]
+  expect "refuses a broken signature" installs_fail tampered "$TMP/m/team"
+  expect "old app kept (signature)" [ "$(app_version)" = 0.0.1 ]
+  SPCTL=3
+  expect "refuses an app Gatekeeper rejects" installs_fail good "$TMP/m/team"
+  SPCTL=0
+  expect "old app kept (Gatekeeper)" [ "$(app_version)" = 0.0.1 ]
+  expect "refuses an app of another version" installs_fail old "$TMP/m/team"
+  expect "old app kept (version)" [ "$(app_version)" = 0.0.1 ]
+  expect "leaves no temp files after a refusal" no_leftovers
+
+  # A clone that is not at a release has no zip to download.
+  export REX_CONFIG="$TMP/n/init.lua"
+  mkdir -p "$TMP/n"
+  git clone --quiet "$R" "$TMP/n/rex-roar"
+  printf 'require "rex-roar".setup({})\n' >"$REX_CONFIG"
+  expect "refuses a clone that is not at a release" installs_fail good "$TMP/m/team"
+  expect "says to use --build" grep -q -- '--build' "$TMP/out"
+  expect "old app kept (no release)" [ "$(app_version)" = 0.0.1 ]
+else
+  echo "skip release app tests (needs macOS)"
+fi
+
 [ "$FAILS" = 0 ] || {
   echo "$FAILS failed"
   exit 1

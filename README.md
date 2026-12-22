@@ -37,14 +37,17 @@ agent. Anything that reports to Rex shows up.
 
 ## Install
 
-Needs macOS 14, Rex, git and Swift (`xcode-select --install`).
+Needs macOS 14, Rex and git.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/install.sh | sh
 ```
 
-This clones the plugin beside your Rex `init.lua`, adds a marked setup block, builds the
-app into `~/Applications` and opens it. Run it again to update.
+This clones the latest release beside your Rex `init.lua`, adds a marked setup block,
+downloads that release's signed app into `~/Applications` and opens it. It checks the
+app's signature, team and notarization first, and keeps the old app if any check fails.
+Run it again to update. To build the app from source instead, add `--build` (`sh -s --
+--build`); that needs Swift (`xcode-select --install`).
 
 The first launch offers to turn on banners. To remove everything:
 
@@ -224,8 +227,9 @@ hook examples.
   settings. Without it, Rex comes to the front on the session it was showing.
 - Quiet While You Watch reads the session name from Rex's window title. Since 0.2.5 the
   release app is signed with a Developer ID and keeps its Accessibility permission across
-  updates. The first update to a signed release asks for it once more. An app built by `install.sh` is
-  signed ad hoc, so macOS asks again after each rebuild.
+  updates. The first update to a signed release asks for it once more. An app you build
+  yourself (`--build` or `scripts/build-app.sh`) is signed ad hoc, so macOS asks again after
+  each rebuild.
 - OpenCode shows finished and failed only with its **Terminal result badges** experiment on.
 
 ## Docs
