@@ -38,12 +38,13 @@ public func present(idle: TimeInterval, locked: Bool) -> Bool {
 
 /// The news worth a sound and a banner. Not the first list from a feed in `quietHosts`
 /// ("" for this Mac), which was already waiting; not what you are `looking` at; not a turn
-/// shorter than `minimum`.
+/// shorter than `minimum`; not a pane matching `quietPanes`.
 public func alerting(
-    _ news: [Row], quietHosts: Set<String>, looking: Set<String>, lengths: [String: TimeInterval], minimum: TimeInterval
+    _ news: [Row], quietHosts: Set<String>, looking: Set<String>, lengths: [String: TimeInterval], minimum: TimeInterval,
+    quietPanes: [String] = []
 ) -> [Row] {
     news.filter {
-        !quietHosts.contains($0.host ?? "") && !looking.contains($0.key)
+        !quietHosts.contains($0.host ?? "") && !looking.contains($0.key) && !quiet($0, patterns: quietPanes)
             && worthTelling($0, lasted: lengths[$0.block_id], minimum: minimum)
     }
 }

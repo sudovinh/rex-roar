@@ -128,6 +128,7 @@ extension AppDelegate {
             entry.representedObject = label
             entry.state = importantSessions.contains(label) ? .on : .off
         }
+        menu.addItem(quietPanesItem())
         menu.addItem(.separator())
         _ = toggle("Banners", #selector(toggleBanners), banners && bannersAllowed)
         choices(
