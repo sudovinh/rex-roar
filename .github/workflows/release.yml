@@ -19,6 +19,8 @@ jobs:
     # copy of this file, is what keeps pull requests and forks away from the secrets.
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    # For RELEASE_DEPLOY_KEY: main's ruleset lets only that deploy key push.
+    environment: release
     permissions:
       contents: write
       pull-requests: read
@@ -32,6 +34,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Pick the next version
         id: next
@@ -42,6 +45,11 @@ jobs:
           fi
           if [ -n "$(git tag --points-at HEAD)" ]; then
             echo "this commit is already tagged"
+            exit 0
+          fi
+          # Our own pushes start CI, and so this workflow; the flake commit must not release.
+          if [ "$(git log -1 --format=%ae)" = "41898282+github-actions[bot]@users.noreply.github.com" ]; then
+            echo "a release commit; no tag"
             exit 0
           fi
           labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].labels[]?.name' || true)
@@ -67,7 +75,10 @@ jobs:
         if: steps.next.outputs.version != ''
         env:
           VERSION: ${{ steps.next.outputs.version }}
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
+          sh scripts/deploy-key.sh add
+          trap 'sh scripts/deploy-key.sh remove' EXIT
           sed -i "s/^M.version = \".*\"$/M.version = \"$VERSION\"/" lua/rex-roar/init.lua
           if ! git diff --quiet; then
             git config user.name "github-actions[bot]"
@@ -103,6 +114,7 @@ jobs:
         with:
           ref: v${{ needs.release.outputs.version }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Build the app
         run: sh scripts/build-app.sh "$RUNNER_TEMP"
@@ -132,9 +144,13 @@ jobs:
           gh release edit "v$VERSION" --draft=false --latest
 
       # The flake's `app` package reads this, so `nix flake update` picks up the release.
-      # A push with the workflow's token starts no new run, so this makes no release.
+      # The push starts CI and this workflow again; the bot-commit check above stops it.
       - name: Point the flake at the new zip
+        env:
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
+          sh scripts/deploy-key.sh add
+          trap 'sh scripts/deploy-key.sh remove' EXIT
           hash="sha256-$(openssl dgst -sha256 -binary "RexRoar-$VERSION.zip" | base64)"
           git fetch --quiet origin main
           git checkout --quiet -B main origin/main

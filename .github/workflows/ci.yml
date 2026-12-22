@@ -55,6 +55,7 @@ jobs:
           sh spec/roar_list_test.sh
           sh spec/next_version_test.sh
           sh spec/sign_app_test.sh
+          sh spec/deploy_key_test.sh
 
   app:
     runs-on: macos-15
