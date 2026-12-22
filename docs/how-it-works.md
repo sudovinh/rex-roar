@@ -18,6 +18,10 @@ agent ──OSC 7501──▶ Rex ──▶ feed.lua (rex do --all) ──JSON l
    window title once a second (Quiet While You Watch), and an open Peek window every 2
    seconds.
 
+`bin/roar-list` runs `list.lua` the same way. It takes one snapshot, prints it (as text,
+or as the feed's JSON line with `--json`) and exits. It still listens to one event, since
+other sessions can't be read without a listener.
+
 The app runs the copy of `feed.lua` and `status.lua` inside its bundle, so a change to
 the Lua shows only after the app is rebuilt. Set `REX_ROAR_FEED` to a `feed.lua` path to
 run another copy.

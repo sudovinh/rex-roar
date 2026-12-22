@@ -21,6 +21,7 @@ Layout:
 - `lua/rex-roar/feed.lua` is the script the app runs with `rex do --all`. The app runs
   the copy in its bundle, so run `make app` after changing the Lua.
 - `lua/rex-roar/init.lua` defines the palette actions.
+- `lua/rex-roar/list.lua` prints the list once, for `bin/roar-list`.
 - `bin/roar-status` sends a status to Rex from an agent's hooks.
 - `app/` is the Swift package: `RexRoarCore` (decoding and mood, tested) and `RexRoar`
   (the menu bar app).

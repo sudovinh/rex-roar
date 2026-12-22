@@ -72,7 +72,7 @@ sh scripts/build-app.sh ~/Applications && open ~/Applications/"Rex Roar.app"
 
 ### Nix
 
-The repo is a flake. It puts `roar-status` and `roar-usage` on your PATH, and the plugin
+The repo is a flake. It puts `roar-status`, `roar-usage` and `roar-list` on your PATH, and the plugin
 files under `share/rex/rex-roar`:
 
 ```sh
@@ -193,6 +193,21 @@ Bind one in `init.lua`:
 ```lua
 rex.bind("cmd+shift+j", "roar_next")
 ```
+
+## Command line
+
+`roar-list` prints every agent's status once, most urgent first, without the app:
+
+```console
+$ ~/.config/rex/rex-roar/bin/roar-list
+blocked work shell claude-code Wants to run rm -rf build
+done home logs pi Tests pass
+working home shell codex
+```
+
+Each line is state, session, pane, app and message. A pane label can have spaces, so
+scripts should use `--json`, which prints the line the app reads. `-S HOST` lists a
+remote Rex server.
 
 ## Supported agents
 
