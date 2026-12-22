@@ -3,8 +3,10 @@
 # runs it after the build, so no build step sees the secrets. It reads them from:
 #   MACOS_CERT_P12 (base64), MACOS_CERT_PASSWORD, APPLE_TEAM_ID,
 #   ASC_KEY_P8 (base64), ASC_KEY_ID, ASC_ISSUER_ID.
-# Secrets go only into files in a private folder, never on a command line or in the log,
-# and the folder and the throwaway keychain are removed on exit.
+# Secrets are never printed. They go into files in a private folder and a throwaway
+# keychain, both removed on exit. The p12 password is passed as an argument to
+# `security import`, which can't read it from a file: fine on a single-use runner, not
+# on a shared machine.
 set -eu
 APP=${1:?usage: sign-app.sh "path/to/Rex Roar.app"}
 for name in MACOS_CERT_P12 MACOS_CERT_PASSWORD APPLE_TEAM_ID ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID; do
@@ -50,12 +52,14 @@ codesign -dv "$APP" 2>&1 | grep -qx "TeamIdentifier=$APPLE_TEAM_ID" ||
 
 printf '%s' "$ASC_KEY_P8" | base64 --decode >"$WORK/key.p8"
 ditto -c -k --keepParent "$APP" "$WORK/notarize.zip"
+# A failed or timed-out submit still writes its id, so let it through and gate on the
+# status below, where the log can be fetched.
 xcrun notarytool submit "$WORK/notarize.zip" --key "$WORK/key.p8" --key-id "$ASC_KEY_ID" \
-  --issuer "$ASC_ISSUER_ID" --wait --timeout 30m --output-format json >"$WORK/result.json"
-STATUS=$(plutil -extract status raw -o - "$WORK/result.json")
+  --issuer "$ASC_ISSUER_ID" --wait --timeout 30m --output-format json >"$WORK/result.json" || true
+STATUS=$(plutil -extract status raw -o - "$WORK/result.json" 2>/dev/null || echo "no result")
 if [ "$STATUS" != Accepted ]; then
-  echo "sign-app: notarization says $STATUS" >&2
   ID=$(plutil -extract id raw -o - "$WORK/result.json" 2>/dev/null || true)
+  echo "sign-app: notarization says ${STATUS} (submission ${ID:-unknown})" >&2
   [ -z "$ID" ] || xcrun notarytool log "$ID" --key "$WORK/key.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" >&2 || true
   exit 1
 fi

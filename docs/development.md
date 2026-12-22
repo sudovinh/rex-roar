@@ -54,8 +54,9 @@ pictures. The app draws them itself; nothing is recorded from the screen.
 
 Every pull request runs CI: lint, the format check, the Lua specs, the script tests and
 the Swift tests. When CI passes on `main`, the Release workflow sets `M.version`, tags the
-commit and publishes a GitHub release with notes made from the merged pull requests.
-Then it builds the app on macOS, attaches it as `RexRoar-X.Y.Z.zip`, and commits the zip's
+commit and drafts a GitHub release with notes made from the merged pull requests.
+Then it builds and signs the app on macOS, attaches it as `RexRoar-X.Y.Z.zip`, publishes
+the release, and commits the zip's
 version and hash to `nix/app.json` for the flake's `app` package. That build has no Rex
 installed, so its icon is the paw print.
 
@@ -86,5 +87,8 @@ stay signed ad hoc.
   team ID, Apple's notarization, the stapled ticket and Gatekeeper before the zip is made.
 - Actions in the Release workflow are pinned to a commit. Each zip gets a build
   attestation: `gh attestation verify RexRoar-X.Y.Z.zip -R sudovinh/rex-roar`.
+- The release stays a draft until the signed zip is attached. If the app job fails, fix
+  the cause and use **Re-run failed jobs** on that Release run. A full re-run skips it,
+  since `main` has moved on and the tag exists.
 - The certificate expires on 2028-01-20. Renew it before then and update the two
   `MACOS_CERT_*` secrets. If a key leaks, revoke it at developer.apple.com and replace it.
