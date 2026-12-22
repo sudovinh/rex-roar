@@ -120,6 +120,21 @@ describe("status.snapshot", function()
     assert.same({ b2 = true }, focused)
   end)
 
+  it("adds the label of each terminal's tab", function()
+    local rex = helper.fake_rex({
+      {
+        id = "s1",
+        label = "work",
+        blocks = {
+          { id = "b1", tab = "\226\128\139↳ ideas", records = { { state = "done" } } },
+          { id = "b2", records = { { state = "done" } } },
+        },
+      },
+    })
+    local rows = status.snapshot(rex)
+    assert.same({ "\226\128\139↳ ideas" }, { rows[1].tab, rows[2].tab })
+  end)
+
   it("names every session, with agents or not", function()
     local rex = helper.fake_rex({
       { id = "s1", label = "work", blocks = { { id = "b1", records = { { state = "done" } } } } },
