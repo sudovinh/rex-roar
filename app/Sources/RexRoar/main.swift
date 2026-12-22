@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     var snoozed: [Row] = []
     /// Fires when the next snooze ends.
     var wakeTimer: Timer?
+    let updater = Updater()
     /// One feed per server, keyed by host label, "" for this Mac.
     var feeds: [String: Process] = [:]
     /// The last list each feed printed.
@@ -187,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         render(old: [])
         for host in [""] + remoteHosts { startFeed(host) }
         if !UserDefaults.standard.bool(forKey: "setUp") { runSetup() }
+        updater.start()
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -543,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Times and context sizes move on while the menu is closed, so refill it as it opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
         checkBannerPermission()
+        updater.checkIfDue()
         let fresh = self.menu(detailed: true)
         menu.removeAllItems()
         for entry in fresh.items {
@@ -684,6 +687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             remote.target = self
             remote.toolTip = "Needed to go to an agent in another session. Rex → Settings → General → Remote Control."
         }
+        updater.items().forEach(menu.addItem)
         let settings = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: "")
         settings.submenu = settingsMenu(detailed: detailed)
         let test = menu.addItem(withTitle: "Test Roar", action: #selector(testRoar), keyEquivalent: "")

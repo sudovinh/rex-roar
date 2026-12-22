@@ -165,6 +165,29 @@ it is the one Rex app connected from elsewhere; with none or several, `-C` is le
 `roar_next` opens `rexroar://next`, which goes to the first row that needs you. The
 global hotkey (Carbon `RegisterEventHotKey`, no permission needed) does the same.
 
+## Updates
+
+Once a day, and when the menu opens if a day has passed, the app asks
+`api.github.com/repos/sudovinh/rex-roar/releases/latest`. A tag that isn't `vX.Y.Z` is
+ignored. If it is newer than the app, the menu offers it. What a click does depends on
+where the app runs from (`installKind` in `Update.swift`):
+
+- Under `/nix/store`, `/Applications/Nix Apps` or `~/Applications/Home Manager Apps`: Nix
+  owns the files, so it opens the release page.
+- `~/Applications/Rex Roar.app` with a `rex-roar` clone beside the `init.lua` that
+  `rex config check` reports (what `install.sh` sets up): it downloads
+  `RexRoar-X.Y.Z.zip` from the release and unzips it to a temp folder. It refuses the app
+  unless `codesign --verify --strict` passes, its version is X.Y.Z, its bundle ID is
+  `com.sudovinh.rex-roar`, its team is `3EG86HNY22`, and `spctl --assess` accepts it.
+  Then it moves the clone to tag `vX.Y.Z` as `install.sh` does (a clone on a branch pulls
+  it instead), swaps the app in with one rename and restarts. If the swap fails the clone
+  goes back. After the restart the menu shows **Reload Rex Config**; Rex is never
+  reloaded without that click.
+- Anywhere else, such as a local build: it opens the release page.
+
+Nothing downloaded is run before it passes those checks, and no script from the release
+is run at all.
+
 ## What is stored
 
 Settings are in the app's defaults, `com.sudovinh.rex-roar`. Claude's usage limits are in
@@ -189,3 +212,5 @@ the `NSWindow Frame RexRoarPeek` default.
 | `pausedUntil` | When paused alerts start again. |
 | `hotKeyName` | The hotkey, by name, such as `⌃⌥⌘J` or `Off`. A new install starts on ⌃⌥⌘J; an update from a version without it starts on Off. |
 | `hosts` | Labels of the remote hosts to watch. |
+| `updateLatest`, `updateCheckedAt` | The newest release seen, and when GitHub was last asked. |
+| `updateReloadPending` | An update just ran; the menu offers Reload Rex Config. |

@@ -49,6 +49,11 @@ app's signature, team and notarization first, and keeps the old app if any check
 Run it again to update. To build the app from source instead, add `--build` (`sh -s --
 --build`); that needs Swift (`xcode-select --install`).
 
+The app checks GitHub for a new release once a day and offers **Update to X.Y.Z…** in its
+menu. For an `install.sh` install, that downloads the signed release, checks its
+signature, moves the plugin to the release and restarts the app. Then click **Reload Rex
+Config** to load the new plugin. A Nix install or a local build only links the release.
+
 The first launch offers to turn on banners. To remove everything:
 
 ```sh
