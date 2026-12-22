@@ -66,45 +66,45 @@ final class UpdateTests: XCTestCase {
 
     func testNixOwnsItsApp() {
         for path in ["/nix/store/abc-rex-roar/Applications/Rex Roar.app", "/Applications/Nix Apps/Rex Roar.app", "/Users/me/Applications/Home Manager Apps/Rex Roar.app"] {
-            XCTAssertEqual(installKind(app: URL(fileURLWithPath: path), home: home, configDir: config, isClone: { _ in true }), .nix, path)
+            XCTAssertEqual(installKind(app: URL(fileURLWithPath: path), home: home, configDir: config, signedRelease: false, isReleaseClone: { _ in true }), .nix, path)
         }
     }
 
     func testInstallScriptLayout() {
         let app = URL(fileURLWithPath: "/Users/me/Applications/Rex Roar.app")
         XCTAssertEqual(
-            installKind(app: app, home: home, configDir: config, isClone: { $0.path == "/Users/me/.config/rex/rex-roar" }),
+            installKind(app: app, home: home, configDir: config, signedRelease: true, isReleaseClone: { $0.path == "/Users/me/.config/rex/rex-roar" }),
             .script(plugin: URL(fileURLWithPath: "/Users/me/.config/rex/rex-roar")))
-        // No clone beside init.lua: the plugin is loaded some other way.
-        XCTAssertEqual(installKind(app: app, home: home, configDir: config, isClone: { _ in false }), .other)
-        XCTAssertEqual(installKind(app: app, home: home, configDir: nil, isClone: { _ in true }), .other)
+        // No release clone beside init.lua: the plugin is loaded some other way, or follows a branch.
+        XCTAssertEqual(installKind(app: app, home: home, configDir: config, signedRelease: true, isReleaseClone: { _ in false }), .other)
+        XCTAssertEqual(installKind(app: app, home: home, configDir: nil, signedRelease: true, isReleaseClone: { _ in true }), .other)
+    }
+
+    func testALocalBuildOnlyLinks() {
+        let app = URL(fileURLWithPath: "/Users/me/Applications/Rex Roar.app")
+        XCTAssertEqual(installKind(app: app, home: home, configDir: config, signedRelease: false, isReleaseClone: { _ in true }), .other)
     }
 
     func testAnythingElseOnlyLinks() {
         for path in ["/Users/me/code/rex-roar/.build/Rex Roar.app", "/Applications/Rex Roar.app", "/Users/me/Applications/Other.app"] {
-            XCTAssertEqual(installKind(app: URL(fileURLWithPath: path), home: home, configDir: config, isClone: { _ in true }), .other, path)
+            XCTAssertEqual(installKind(app: URL(fileURLWithPath: path), home: home, configDir: config, signedRelease: true, isReleaseClone: { _ in true }), .other, path)
         }
     }
 
     // MARK: Signature
 
-    func testAcceptsOurSignature() {
-        let out = """
-        Executable=/tmp/x/Rex Roar.app/Contents/MacOS/RexRoar
-        Identifier=com.sudovinh.rex-roar
-        Format=app bundle with Mach-O universal (x86_64 arm64)
-        Authority=Developer ID Application: Vinh Nguyen (3EG86HNY22)
-        TeamIdentifier=3EG86HNY22
-        """
-        XCTAssertTrue(signedByUs(out))
+    func testRequiresOurDeveloperID() {
+        // Anchored to Apple: a certificate that only claims our team doesn't satisfy it.
+        XCTAssertTrue(releaseRequirement.hasPrefix("anchor apple generic and "))
+        XCTAssertTrue(releaseRequirement.contains(#"identifier "com.sudovinh.rex-roar""#))
+        XCTAssertTrue(releaseRequirement.contains(#"certificate leaf[subject.OU] = "3EG86HNY22""#))
     }
 
-    func testRefusesAnyOtherSignature() {
-        XCTAssertFalse(signedByUs("Identifier=com.sudovinh.rex-roar\nTeamIdentifier=not set\n"))
-        XCTAssertFalse(signedByUs("Identifier=com.evil.app\nTeamIdentifier=3EG86HNY22\n"))
-        XCTAssertFalse(signedByUs("Identifier=com.sudovinh.rex-roar.x\nTeamIdentifier=3EG86HNY22\n"))
-        XCTAssertFalse(signedByUs("Identifier=com.sudovinh.rex-roar\nTeamIdentifier=3EG86HNY222\n"))
-        XCTAssertFalse(signedByUs(""))
+    func testFindsThePluginInTheConfig() {
+        let loaded = Data(#"{"path":"/x/init.lua","actions":[{"name":"amber"},{"name":"roar_start"}]}"#.utf8)
+        XCTAssertTrue(configLoadsPlugin(loaded))
+        XCTAssertFalse(configLoadsPlugin(Data(#"{"actions":[{"name":"amber","title":"roar_start"}]}"#.utf8)))
+        XCTAssertFalse(configLoadsPlugin(Data("junk".utf8)))
     }
 
     func testOriginMustBeRexRoar() {
@@ -151,40 +151,56 @@ final class UpdateTests: XCTestCase {
         return (upstream, clone)
     }
 
+    func commit(_ ref: String, in dir: URL) throws -> String {
+        try git("rev-parse", "\(ref)^{commit}", in: dir).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func testMovesTheCloneToTheTag() throws {
-        let (_, clone) = try makeClone()
-        let old = try updatePlugin(at: clone, to: Version("0.2.0")!, originOK: { _ in true })
+        let (upstream, clone) = try makeClone()
+        let old = try updatePlugin(at: clone, to: Version("0.2.0")!, commit: commit("v0.2.0", in: upstream), originOK: { _ in true })
         XCTAssertEqual(try String(contentsOf: clone.appendingPathComponent("VERSION")), "0.2.0")
         try restorePlugin(at: clone, head: old)
         XCTAssertEqual(try String(contentsOf: clone.appendingPathComponent("VERSION")), "0.1.0")
     }
 
-    func testRefusesACloneWithLocalChanges() throws {
-        let (_, clone) = try makeClone()
-        try Data("mine".utf8).write(to: clone.appendingPathComponent("VERSION"))
-        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("0.2.0")!, originOK: { _ in true }))
-    }
-
-    func testRefusesAnotherOrigin() throws {
-        let (_, clone) = try makeClone()
-        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("0.2.0")!))
-    }
-
-    func testRefusesAMissingTag() throws {
-        let (_, clone) = try makeClone()
-        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("9.9.9")!, originOK: { _ in true }))
+    func testRefusesATagAtAnotherCommit() throws {
+        let (upstream, clone) = try makeClone()
+        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("0.2.0")!, commit: commit("v0.1.0", in: upstream), originOK: { _ in true })) { error in
+            XCTAssertEqual(error as? UpdateError, .wrongCommit)
+        }
         XCTAssertEqual(try String(contentsOf: clone.appendingPathComponent("VERSION")), "0.1.0")
     }
 
-    func testABranchCloneKeepsFollowingItsBranch() throws {
+    func testRefusesACloneWithLocalChanges() throws {
+        let (upstream, clone) = try makeClone()
+        try Data("mine".utf8).write(to: clone.appendingPathComponent("VERSION"))
+        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("0.2.0")!, commit: commit("v0.2.0", in: upstream), originOK: { _ in true }))
+    }
+
+    func testRefusesAnotherOrigin() throws {
+        let (upstream, clone) = try makeClone()
+        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("0.2.0")!, commit: commit("v0.2.0", in: upstream)))
+    }
+
+    func testRefusesAMissingTag() throws {
+        let (upstream, clone) = try makeClone()
+        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("9.9.9")!, commit: commit("v0.2.0", in: upstream), originOK: { _ in true }))
+        XCTAssertEqual(try String(contentsOf: clone.appendingPathComponent("VERSION")), "0.1.0")
+    }
+
+    func testLeavesABranchCloneAlone() throws {
         let (upstream, clone) = try makeClone()
         try git("checkout", "-q", "main", in: clone)
-        try git("reset", "-q", "--hard", "v0.1.0", in: clone)
-        try git("branch", "-q", "--set-upstream-to=origin/main", in: clone)
-        try Data("0.3.0-dev".utf8).write(to: upstream.appendingPathComponent("VERSION"))
-        try git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "dev", in: upstream)
-        _ = try updatePlugin(at: clone, to: Version("0.2.0")!, originOK: { _ in true })
-        XCTAssertEqual(try String(contentsOf: clone.appendingPathComponent("VERSION")), "0.3.0-dev")
+        XCTAssertFalse(detachedClone(clone))
+        XCTAssertThrowsError(try updatePlugin(at: clone, to: Version("0.2.0")!, commit: commit("v0.2.0", in: upstream), originOK: { _ in true })) { error in
+            XCTAssertEqual(error as? UpdateError, .onBranch)
+        }
+    }
+
+    func testKnowsADetachedClone() throws {
+        let (_, clone) = try makeClone()
+        XCTAssertTrue(detachedClone(clone))
+        XCTAssertFalse(detachedClone(tmp))
     }
 
     // MARK: Swapping the app
@@ -204,15 +220,16 @@ final class UpdateTests: XCTestCase {
     // MARK: Checking the download
 
     /// A tiny app bundle signed ad hoc, like a local build.
-    func makeApp(version: String) throws -> URL {
+    func makeApp(version: String, commit: String? = nil) throws -> URL {
         let app = tmp.appendingPathComponent("Rex Roar.app")
         let macOS = app.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: macOS.appendingPathComponent("RexRoar"))
-        let plist: [String: Any] = [
+        var plist: [String: Any] = [
             "CFBundleExecutable": "RexRoar", "CFBundleIdentifier": "com.sudovinh.rex-roar",
             "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version,
         ]
+        if let commit { plist["RexRoarCommit"] = commit }
         try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: app.appendingPathComponent("Contents/Info.plist"))
         _ = try RexRoarCore.run(URL(fileURLWithPath: "/usr/bin/codesign"), ["--force", "--sign", "-", app.path])
@@ -239,5 +256,18 @@ final class UpdateTests: XCTestCase {
         XCTAssertThrowsError(try verifyApp(app, version: Version("0.3.0")!)) { error in
             XCTAssertEqual(error as? UpdateError, .badSignature)
         }
+    }
+
+    func testReadsTheCommitTheAppWasBuiltFrom() throws {
+        XCTAssertNil(appCommit(try makeApp(version: "0.3.0")))
+        try FileManager.default.removeItem(at: tmp.appendingPathComponent("Rex Roar.app"))
+        let sha = String(repeating: "a", count: 40)
+        XCTAssertEqual(appCommit(try makeApp(version: "0.3.0", commit: sha)), sha)
+        try FileManager.default.removeItem(at: tmp.appendingPathComponent("Rex Roar.app"))
+        XCTAssertNil(appCommit(try makeApp(version: "0.3.0", commit: "main")))
+    }
+
+    func testAnAdHocAppIsNotARelease() throws {
+        XCTAssertFalse(signedRelease(try makeApp(version: "0.3.0")))
     }
 }

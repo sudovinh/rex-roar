@@ -4,8 +4,8 @@
 # Options (after `sh -s --` when piped): --yes, --no-reload, --no-app, --build.
 # Clones the plugin beside init.lua, adds a marked setup block to init.lua, checks the
 # config, reloads Rex, then installs the menu bar app into ~/Applications and opens it.
-# The app is the release's signed zip, checked before it goes in. --build builds it from
-# the clone instead (needs Swift).
+# The app is the release's signed zip, downloaded and checked before anything changes.
+# --build, or a clone that follows a branch, builds it from the clone instead (needs Swift).
 # Run it again to update. uninstall.sh takes it back out.
 set -eu
 
@@ -125,6 +125,84 @@ latest_tag() { # DIR
   git -C "$1" tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1 || true
 }
 
+# The release app: signed by Apple's Developer ID for our team, notarized, this version.
+# The app's updater checks the same requirement (releaseRequirement in Update.swift).
+TEAM_ID=3EG86HNY22
+BUNDLE_ID=com.sudovinh.rex-roar
+REQUIREMENT="anchor apple generic and identifier \"$BUNDLE_ID\" and certificate leaf[subject.OU] = \"$TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]"
+check_app() { # APP VERSION
+  codesign --verify --strict "$1" >&2 || {
+    say "the app's signature is not valid" >&2
+    return 1
+  }
+  codesign --verify --strict -R="$REQUIREMENT" "$1" >&2 || {
+    say "the app is not $BUNDLE_ID signed with team $TEAM_ID's Developer ID" >&2
+    return 1
+  }
+  v=$(plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null) || v=
+  [ "$v" = "$2" ] || {
+    say "the app is version '$v', not $2" >&2
+    return 1
+  }
+  spctl --assess --type execute "$1" >&2 || {
+    say "Gatekeeper rejects the app" >&2
+    return 1
+  }
+}
+
+# Download the newest release app among DIR's tags into $work, check it, and set tag.
+# Runs before anything changes. The release workflow tags first and attaches the zip
+# later, so a release with no zip yet is skipped for the one before.
+fetch_release() { # DIR
+  mkdir -p "$APPS"
+  # Beside the app, so the swap is a rename on one disk.
+  work=$(mktemp -d "$APPS/.rex-roar.XXXXXX")
+  for tag in $(git -C "$1" tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 3); do
+    version=${tag#v}
+    url=${REPO%.git}/releases/download/$tag/RexRoar-$version.zip
+    if ! curl -fsSL --proto =https --proto-redir =https -o "$work/app.zip" "$url"; then
+      say "No app for $tag yet; trying the release before it"
+      continue
+    fi
+    rm -rf "$work/x"
+    mkdir "$work/x"
+    ditto -x -k "$work/app.zip" "$work/x" || die "could not unzip $url"
+    [ -d "$work/x/Rex Roar.app" ] || die "$url has no Rex Roar.app"
+    check_app "$work/x/Rex Roar.app" "$version" || die "the downloaded app failed its checks; nothing was changed"
+    # The tag must name the commit the signed app was built from. Older apps have no stamp.
+    built=$(plutil -extract RexRoarCommit raw -o - "$work/x/Rex Roar.app/Contents/Info.plist" 2>/dev/null) || built=
+    if [ -n "$built" ] && [ "$built" != "$(git -C "$1" rev-parse "$tag^{commit}")" ]; then
+      die "$tag doesn't name the commit its app was built from; nothing was changed"
+    fi
+    say "Downloaded and checked Rex Roar $version"
+    return 0
+  done
+  die "found no release app to download; nothing was changed. Try again later, or run with --build"
+}
+
+# Put the checked app from fetch_release in place. The old one stays until then.
+swap_release() {
+  if [ -e "$APPS/Rex Roar.app" ]; then
+    mv "$APPS/Rex Roar.app" "$work/old.app"
+  fi
+  mv "$work/x/Rex Roar.app" "$APPS/Rex Roar.app" || {
+    [ ! -e "$work/old.app" ] || mv "$work/old.app" "$APPS/Rex Roar.app"
+    die "could not move the app into $APPS"
+  }
+  rm -rf "$work"
+  work=
+}
+
+# Where the app comes from: the release zip, a build from the clone, or nowhere.
+RELEASE_APP=0
+if [ "$APP" = 1 ] && [ "$(uname)" = Darwin ]; then
+  if [ "$BUILD" = 0 ]; then
+    RELEASE_APP=1
+  else
+    command -v swift >/dev/null 2>&1 || die "--build needs Swift (xcode-select --install)"
+  fi
+fi
+
 OLD_HEAD=
 CLONED=0
 # A run that stops before the config check has passed leaves nothing new behind.
@@ -143,10 +221,17 @@ if [ -d "$DEST/.git" ]; then
   say "Updating $DEST"
   git -C "$DEST" fetch --quiet --tags origin
   if git -C "$DEST" symbolic-ref -q HEAD >/dev/null; then
-    # A hand-made clone on a branch keeps following it.
+    # A hand-made clone on a branch keeps following it. There is no release app for a
+    # branch, so the app is built from the clone.
+    if [ "$RELEASE_APP" = 1 ]; then
+      command -v swift >/dev/null 2>&1 || die "$DEST follows a branch, so its app is built from source, which needs Swift (xcode-select --install); nothing was changed"
+      say "$DEST follows a branch, so the app will be built from it"
+      RELEASE_APP=0
+      BUILD=1
+    fi
     git -C "$DEST" pull --quiet --ff-only
   else
-    tag=$(latest_tag "$DEST")
+    if [ "$RELEASE_APP" = 1 ]; then fetch_release "$DEST"; else tag=$(latest_tag "$DEST"); fi
     # Before the first release there is no tag: take the newest commit, still detached.
     git -C "$DEST" -c advice.detachedHead=false checkout --quiet "${tag:-origin/HEAD}"
   fi
@@ -165,7 +250,7 @@ else
   }
   # Detached even when there is no release yet, so later runs move to the first one
   # rather than follow main for good.
-  tag=$(latest_tag "$tmp")
+  if [ "$RELEASE_APP" = 1 ]; then fetch_release "$tmp"; else tag=$(latest_tag "$tmp"); fi
   git -C "$tmp" -c advice.detachedHead=false checkout --quiet --detach "${tag:-HEAD}"
   mv "$tmp" "$DEST"
   CLONED=1
@@ -231,61 +316,6 @@ else
   say "Run 'rex config reload' to load it."
 fi
 
-# The release app: signed with our Developer ID, notarized, for this version.
-TEAM_ID=3EG86HNY22
-BUNDLE_ID=com.sudovinh.rex-roar
-check_app() { # APP VERSION
-  codesign --verify --strict "$1" >&2 || {
-    say "the app's signature is not valid" >&2
-    return 1
-  }
-  sig=$(codesign -dv "$1" 2>&1) || return 1
-  printf '%s\n' "$sig" | grep -qx "TeamIdentifier=$TEAM_ID" || {
-    say "the app is not signed by team $TEAM_ID" >&2
-    return 1
-  }
-  printf '%s\n' "$sig" | grep -qx "Identifier=$BUNDLE_ID" || {
-    say "the app is not $BUNDLE_ID" >&2
-    return 1
-  }
-  v=$(plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null) || v=
-  [ "$v" = "$2" ] || {
-    say "the app is version '$v', not $2" >&2
-    return 1
-  }
-  spctl --assess --type execute "$1" >&2 || {
-    say "Gatekeeper rejects the app" >&2
-    return 1
-  }
-}
-
-# Download the zip for the clone's release into WORK, check it, and swap it in. The old
-# app stays until the new one has passed every check.
-install_release() {
-  tag=$(git -C "$DEST" tag --points-at HEAD -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1 || true)
-  [ -n "$tag" ] || die "$DEST is not at a release, so there is no app to download; run again with --build to build it"
-  version=${tag#v}
-  url=${REPO%.git}/releases/download/$tag/RexRoar-$version.zip
-  say "Downloading Rex Roar $version"
-  mkdir -p "$APPS"
-  # Beside the app, so the swap is a rename on one disk.
-  work=$(mktemp -d "$APPS/.rex-roar.XXXXXX")
-  curl -fsSL --proto =https --proto-redir =https -o "$work/app.zip" "$url" || die "could not download $url"
-  mkdir "$work/x"
-  ditto -x -k "$work/app.zip" "$work/x" || die "could not unzip $url"
-  [ -d "$work/x/Rex Roar.app" ] || die "$url has no Rex Roar.app"
-  check_app "$work/x/Rex Roar.app" "$version" || die "the downloaded app failed its checks; kept the old one"
-  if [ -e "$APPS/Rex Roar.app" ]; then
-    mv "$APPS/Rex Roar.app" "$work/old.app"
-  fi
-  mv "$work/x/Rex Roar.app" "$APPS/Rex Roar.app" || {
-    [ ! -e "$work/old.app" ] || mv "$work/old.app" "$APPS/Rex Roar.app"
-    die "could not move the app into $APPS"
-  }
-  rm -rf "$work"
-  work=
-}
-
 build_app() {
   say "Building the menu bar app (about a minute the first time)"
   mkdir -p "$APPS"
@@ -299,11 +329,9 @@ if [ "$APP" = 0 ]; then
   say "Done. Skipped the menu bar app."
 elif [ "$(uname)" != Darwin ]; then
   say "Done, without the menu bar app: it needs macOS 14."
-elif [ "$BUILD" = 1 ] && ! command -v swift >/dev/null 2>&1; then
-  die "--build needs Swift (xcode-select --install)"
 else
   # The old app keeps running until the new one is in place.
-  if [ "$BUILD" = 1 ]; then build_app; else install_release; fi
+  if [ "$BUILD" = 1 ]; then build_app; else swap_release; fi
   pkill -f "$APPS/Rex Roar.app/Contents/MacOS/RexRoar" 2>/dev/null || true
   # Wait for the old one to go, or `open` may only bring it to the front as it quits.
   n=0

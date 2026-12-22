@@ -174,19 +174,21 @@ where the app runs from (`installKind` in `Update.swift`):
 
 - Under `/nix/store`, `/Applications/Nix Apps` or `~/Applications/Home Manager Apps`: Nix
   owns the files, so it opens the release page.
-- `~/Applications/Rex Roar.app` with a `rex-roar` clone beside the `init.lua` that
-  `rex config check` reports (what `install.sh` sets up): it downloads
-  `RexRoar-X.Y.Z.zip` from the release and unzips it to a temp folder. It refuses the app
-  unless `codesign --verify --strict` passes, its version is X.Y.Z, its bundle ID is
-  `com.sudovinh.rex-roar`, its team is `3EG86HNY22`, and `spctl --assess` accepts it.
-  Then it moves the clone to tag `vX.Y.Z` as `install.sh` does (a clone on a branch pulls
-  it instead), swaps the app in with one rename and restarts. If the swap fails the clone
+- Our signed release at `~/Applications/Rex Roar.app`, with a `rex-roar` clone detached
+  at a release beside the `init.lua` that `rex config check` reports (what `install.sh`
+  sets up): it downloads `RexRoar-X.Y.Z.zip` from the release and unzips it to a temp
+  folder. It refuses the app unless `codesign --verify --strict` passes, its version is
+  X.Y.Z, it meets `releaseRequirement` (Apple's Developer ID for team `3EG86HNY22`,
+  bundle ID `com.sudovinh.rex-roar`), and `spctl --assess` accepts it. The tag `vX.Y.Z`
+  must name the commit stamped in the app's `Info.plist` (`RexRoarCommit`, written by
+  `build-app.sh`). Then it checks out that commit, checks `rex config check --json` lists
+  `roar_start`, swaps the app in with one rename and restarts. If a step fails the clone
   goes back. After the restart the menu shows **Reload Rex Config**; Rex is never
   reloaded without that click.
-- Anywhere else, such as a local build: it opens the release page.
+- Anywhere else, such as a local build or a clone on a branch: it opens the release page.
 
-Nothing downloaded is run before it passes those checks, and no script from the release
-is run at all.
+The plugin code it checks out is the commit the signed app was built from, and no
+script from the release is run.
 
 ## What is stored
 

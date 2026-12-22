@@ -64,5 +64,8 @@ jobs:
       - name: Test
         run: swift test --package-path app
 
+      - name: Install script (release app checks need macOS)
+        run: sh spec/install_test.sh
+
       - name: Build the app
         run: sh scripts/build-app.sh

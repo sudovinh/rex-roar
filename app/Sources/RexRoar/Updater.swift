@@ -30,10 +30,10 @@ final class Updater: NSObject {
 
     func start() {
         DispatchQueue.global().async {
+            let app = Bundle.main.bundleURL
             let kind = installKind(
-                app: Bundle.main.bundleURL, home: FileManager.default.homeDirectoryForCurrentUser,
-                configDir: rexConfigDir(),
-                isClone: { FileManager.default.fileExists(atPath: $0.appendingPathComponent(".git").path) })
+                app: app, home: FileManager.default.homeDirectoryForCurrentUser,
+                configDir: rexConfigDir(), signedRelease: signedRelease(app), isReleaseClone: detachedClone)
             DispatchQueue.main.async { self.kind = kind }
         }
         let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
@@ -111,8 +111,9 @@ final class Updater: NSObject {
         }
     }
 
-    /// Downloads and checks the release, moves the plugin clone to its tag, then swaps the
-    /// app in. Any failure leaves the old app, and the plugin where it was.
+    /// Downloads and checks the release, moves the plugin clone to the commit the app was
+    /// built from, checks Rex loads it, then swaps the app in. Any failure leaves the old
+    /// app, and the plugin where it was.
     static func install(_ version: Version, app: URL, plugin: URL) async throws {
         let fm = FileManager.default
         // On the app's own volume, so the swap is a rename.
@@ -128,8 +129,13 @@ final class Updater: NSObject {
         try run(URL(fileURLWithPath: "/usr/bin/ditto"), ["-x", "-k", zip.path, unzipped.path])
         let new = unzipped.appendingPathComponent("Rex Roar.app")
         try verifyApp(new, version: version)
-        let old = try updatePlugin(at: plugin, to: version)
+        guard let commit = appCommit(new) else { throw UpdateError.wrongCommit }
+        let old = try updatePlugin(at: plugin, to: version, commit: commit)
         do {
+            // As install.sh does: the setup block's pcall hides a plugin that fails to load.
+            guard let config = rex(["config", "check", "--json"]), configLoadsPlugin(config) else {
+                throw UpdateError.pluginDidNotLoad
+            }
             try swapApp(at: app, with: new)
         } catch {
             try? restorePlugin(at: plugin, head: old)
@@ -160,6 +166,12 @@ final class Updater: NSObject {
             reason = "The plugin folder has local changes. Commit or discard them, then try again."
         case UpdateError.notRexRoar:
             reason = "The plugin folder isn't a clone of rex-roar."
+        case UpdateError.onBranch:
+            reason = "The plugin folder follows a branch, so update it with git."
+        case UpdateError.wrongCommit:
+            reason = "The release's tag doesn't match the commit its app was built from."
+        case UpdateError.pluginDidNotLoad:
+            reason = "Rex couldn't load the new plugin (rex config check)."
         case let UpdateError.failed(text):
             reason = text
         default:

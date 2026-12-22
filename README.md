@@ -45,9 +45,10 @@ curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/install.sh |
 
 This clones the latest release beside your Rex `init.lua`, adds a marked setup block,
 downloads that release's signed app into `~/Applications` and opens it. It checks the
-app's signature, team and notarization first, and keeps the old app if any check fails.
-Run it again to update. To build the app from source instead, add `--build` (`sh -s --
---build`); that needs Swift (`xcode-select --install`).
+app's signature, team and notarization before changing anything, and stops if any check
+fails. Run it again to update. To build the app from source instead, add `--build` (`sh
+-s -- --build`); that needs Swift (`xcode-select --install`). A clone you switched to a
+branch always builds from source.
 
 The app checks GitHub for a new release once a day and offers **Update to X.Y.Z…** in its
 menu. For an `install.sh` install, that downloads the signed release, checks its

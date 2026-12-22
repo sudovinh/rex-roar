@@ -65,22 +65,26 @@ public func checkDue(last: Date?, now: Date) -> Bool {
 public enum InstallKind: Equatable {
     /// Nix owns the app's files; it updates them.
     case nix
-    /// install.sh: the app in ~/Applications and the plugin cloned beside init.lua.
+    /// install.sh: our signed release in ~/Applications, and the plugin cloned beside
+    /// init.lua, detached at a release.
     case script(plugin: URL)
     /// A local build or something else: only link the release page.
     case other
 }
 
-/// `configDir` is the folder of the Rex `init.lua`. `isClone` says whether a folder is a git clone.
-public func installKind(app: URL, home: URL, configDir: URL?, isClone: (URL) -> Bool) -> InstallKind {
+/// `configDir` is the folder of the Rex `init.lua`. `signedRelease` says whether the
+/// running app is our signed release, not a local build. `isReleaseClone` says whether a
+/// folder is a git clone detached at a commit, as install.sh leaves it; one on a branch is
+/// someone's working copy.
+public func installKind(app: URL, home: URL, configDir: URL?, signedRelease: Bool, isReleaseClone: (URL) -> Bool) -> InstallKind {
     let path = app.standardizedFileURL.path
     if path.hasPrefix("/nix/store/") || path.hasPrefix("/Applications/Nix Apps/")
         || path.hasPrefix(home.appendingPathComponent("Applications/Home Manager Apps").path + "/") {
         return .nix
     }
-    guard path == home.appendingPathComponent("Applications/Rex Roar.app").path, let configDir else { return .other }
+    guard signedRelease, path == home.appendingPathComponent("Applications/Rex Roar.app").path, let configDir else { return .other }
     let plugin = configDir.appendingPathComponent("rex-roar")
-    return isClone(plugin) ? .script(plugin: plugin) : .other
+    return isReleaseClone(plugin) ? .script(plugin: plugin) : .other
 }
 
 // MARK: Running tools
@@ -88,7 +92,7 @@ public func installKind(app: URL, home: URL, configDir: URL?, isClone: (URL) -> 
 public enum UpdateError: Error, Equatable {
     case failed(String)
     case badSignature, wrongVersion, notSignedByUs, notNotarized
-    case notRexRoar, localChanges
+    case notRexRoar, localChanges, onBranch, wrongCommit, pluginDidNotLoad
 }
 
 /// Runs a program with arguments (no shell) and returns what it printed to stdout and
@@ -120,23 +124,34 @@ public func runGit(_ args: [String]) throws -> String {
 public let teamID = "3EG86HNY22"
 public let bundleID = "com.sudovinh.rex-roar"
 
-/// True when `codesign -dv` output names our bundle ID and team exactly.
-public func signedByUs(_ codesignInfo: String) -> Bool {
-    let lines = Set(codesignInfo.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
-    return lines.contains("Identifier=\(bundleID)") && lines.contains("TeamIdentifier=\(teamID)")
+/// A Developer ID Application certificate issued by Apple to our team, for our bundle ID.
+/// install.sh checks the same requirement.
+public let releaseRequirement = #"anchor apple generic and identifier "\#(bundleID)" and certificate leaf[subject.OU] = "\#(teamID)" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]"#
+
+let codesign = URL(fileURLWithPath: "/usr/bin/codesign")
+
+/// True when the app is our signed release, not a local build.
+public func signedRelease(_ app: URL) -> Bool {
+    (try? run(codesign, ["--verify", "--strict", "-R=\(releaseRequirement)", app.path])) != nil
+}
+
+/// The commit the app was built from, which build-app.sh stamps into Info.plist.
+public func appCommit(_ app: URL) -> String? {
+    guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+          let commit = info["RexRoarCommit"] as? String,
+          commit.count == 40, commit.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "0123456789abcdef").contains($0) })
+    else { return nil }
+    return commit
 }
 
 /// Refuses the app unless its signature holds, it is the version asked for, it is signed
-/// by our team with our bundle ID, and Gatekeeper accepts it.
+/// by our Developer ID with our bundle ID, and Gatekeeper accepts it.
 public func verifyApp(_ app: URL, version: Version) throws {
-    let codesign = URL(fileURLWithPath: "/usr/bin/codesign")
     do { try run(codesign, ["--verify", "--strict", app.path]) } catch { throw UpdateError.badSignature }
     let plist = app.appendingPathComponent("Contents/Info.plist")
     guard let info = NSDictionary(contentsOf: plist),
           info["CFBundleShortVersionString"] as? String == version.description else { throw UpdateError.wrongVersion }
-    guard let details = try? run(codesign, ["-dv", "--verbose=2", app.path]), signedByUs(details) else {
-        throw UpdateError.notSignedByUs
-    }
+    guard signedRelease(app) else { throw UpdateError.notSignedByUs }
     do { try run(URL(fileURLWithPath: "/usr/sbin/spctl"), ["--assess", "--type", "execute", app.path]) } catch {
         throw UpdateError.notNotarized
     }
@@ -150,21 +165,33 @@ public func rexRoarOrigin(_ url: String) -> Bool {
     return url.hasSuffix("github.com/sudovinh/rex-roar") || url.hasSuffix("github.com:sudovinh/rex-roar")
 }
 
-/// Moves the plugin clone to tag `vX.Y.Z`, as install.sh does: a detached clone checks out
-/// the tag, and one on a branch keeps following it. Returns the old HEAD, for
-/// `restorePlugin`. Refuses a clone of something else or with local changes.
-public func updatePlugin(at dir: URL, to version: Version, originOK: (String) -> Bool = rexRoarOrigin) throws -> String {
+/// True when the folder is a git clone detached at a commit, as install.sh leaves it.
+public func detachedClone(_ dir: URL) -> Bool {
+    guard FileManager.default.fileExists(atPath: dir.appendingPathComponent(".git").path) else { return false }
+    return (try? runGit(["-C", dir.path, "symbolic-ref", "-q", "HEAD"])) == nil
+}
+
+/// The `rex config check --json` output lists the plugin's actions.
+public func configLoadsPlugin(_ json: Data) -> Bool {
+    guard let config = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+          let actions = config["actions"] as? [[String: Any]] else { return false }
+    return actions.contains { $0["name"] as? String == "roar_start" }
+}
+
+/// Moves the detached plugin clone to tag `vX.Y.Z`, but only if the tag names `commit`,
+/// the one the signed app was built from. Returns the old HEAD, for `restorePlugin`.
+/// Refuses a clone of something else, with local changes, or on a branch.
+public func updatePlugin(at dir: URL, to version: Version, commit: String, originOK: (String) -> Bool = rexRoarOrigin) throws -> String {
     let git = { (args: [String]) -> String in try runGit(["-C", dir.path] + args) }
     let origin = (try? git(["remote", "get-url", "origin"]))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     guard originOK(origin) else { throw UpdateError.notRexRoar }
     guard try git(["status", "--porcelain"]).isEmpty else { throw UpdateError.localChanges }
+    guard (try? git(["symbolic-ref", "-q", "HEAD"])) == nil else { throw UpdateError.onBranch }
     let old = try git(["rev-parse", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines)
     _ = try git(["fetch", "--quiet", "--tags", "origin"])
-    if (try? git(["symbolic-ref", "-q", "HEAD"])) != nil {
-        _ = try git(["pull", "--quiet", "--ff-only"])
-    } else {
-        _ = try git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "refs/tags/v\(version)"])
-    }
+    let tagged = try git(["rev-parse", "refs/tags/v\(version)^{commit}"]).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard tagged == commit else { throw UpdateError.wrongCommit }
+    _ = try git(["-c", "advice.detachedHead=false", "checkout", "--quiet", commit])
     return old
 }
 

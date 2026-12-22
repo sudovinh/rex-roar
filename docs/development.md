@@ -28,7 +28,8 @@ Layout:
 
 `make test-install` runs `install.sh` and `uninstall.sh` against temp folders. It never
 reloads Rex, builds the app, downloads anything, or touches your config. On macOS it checks
-the release app install with fake zips of ad hoc signed apps.
+the release app install with fake zips of ad hoc signed apps. CI runs it on Linux and
+macOS.
 
 To try the hunt without waiting, run the app with `--hunt`. Rex heads out at once,
 whatever the agents are doing, and prints where it and its prey are:
