@@ -152,8 +152,9 @@ The hunt is a state machine, `Wander`: stand up, hop out, chase, chomp, pause, w
 hop in. Rex and its prey are drawn in two borderless panels over the menu bar. Rex crosses
 the stretch behind a camera notch at four times the speed, and neither of them stops there.
 
-`RexRoar --icon` draws the app icon with colours from Rex's full-colour logo, and
-`scripts/build-app.sh` packs it into the app.
+`RexRoar --icon` draws the app icon, our own pixel dinosaur from `IconArt` in
+`RexRoarCore`, and `scripts/build-app.sh` packs it into the app. It needs no Rex
+installed, so every build gets the same icon.
 
 ## Jumping to a pane
 

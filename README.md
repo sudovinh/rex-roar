@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.png" width="128" height="128" alt="rex-roar icon: a pixel-art Rex roaring beside a bell">
+  <img src="assets/icon.png" width="128" height="128" alt="rex-roar icon: a green pixel-art dinosaur roaring">
 </p>
 
 <h1 align="center">rex-roar</h1>
@@ -257,9 +257,9 @@ of a menu bar light for agents. The way each mood has a few animation loops is a
 from its critter (MIT). If you only use Claude Code, or
 run it outside Rex, use Nudge Lamp.
 
-The sprite and the app icon are pixel-art drawings made from the logo in your installed
-Rex app. The icon and the animations in `assets/` are the only pictures of it kept in
-this repo. Rex and its logo
+The menu bar sprite is a pixel-art drawing made from the logo in your installed Rex app.
+The animations in `assets/` are the only pictures of it kept in this repo. The app icon
+is our own dinosaur, drawn in code. Rex and its logo
 belong to Superlogical, and this project is not affiliated with them.
 
 ## License

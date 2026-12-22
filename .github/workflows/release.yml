@@ -81,8 +81,7 @@ jobs:
           # never leaves a public release without one.
           gh release create "v$VERSION" --verify-tag --draft --title "v$VERSION" --generate-notes
 
-  # Attach the built app, so a Mac without Xcode (or a Nix config) can install it. Built
-  # here, with no Rex installed, its icon is the paw print, not Rex's artwork.
+  # Attach the built app, so a Mac without Xcode (or a Nix config) can install it.
   #
   # Signed with the Developer ID and notarized, so macOS keeps the Accessibility grant
   # across updates. The secrets live in the `release` environment, so no other workflow

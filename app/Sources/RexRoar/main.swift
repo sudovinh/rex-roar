@@ -906,12 +906,9 @@ if let flag = CommandLine.arguments.firstIndex(of: "--gifs"), CommandLine.argume
 if let flag = CommandLine.arguments.firstIndex(of: "--icon"), CommandLine.arguments.count > flag + 1 {
     let folder = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    // Rex's full-colour logo, for the icon's colours. Without it the icon falls back to pink.
-    let rexApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rexBundleID)
-    let critter = Critter(glyph: rexGlyph(), colors: rexApp.flatMap { Bundle(url: $0)?.image(forResource: "Rexie") })
     for points in [16, 32, 128, 256, 512] {
         for (factor, suffix) in [(1, ""), (2, "@2x")] {
-            guard let png = critter.appIcon(side: points * factor)?.representation(using: .png, properties: [:]) else { exit(1) }
+            guard let png = appIcon(side: points * factor)?.representation(using: .png, properties: [:]) else { exit(1) }
             try png.write(to: folder.appendingPathComponent("icon_\(points)x\(points)\(suffix).png"))
         }
     }
