@@ -54,8 +54,9 @@ pictures. The app draws them itself; nothing is recorded from the screen.
 
 Every pull request runs CI: lint, the format check, the Lua specs, the script tests and
 the Swift tests. When CI passes on `main`, the Release workflow sets `M.version`, tags the
-commit and publishes a GitHub release with notes made from the merged pull requests.
-Then it builds the app on macOS, attaches it as `RexRoar-X.Y.Z.zip`, and commits the zip's
+commit and drafts a GitHub release with notes made from the merged pull requests.
+Then it builds and signs the app on macOS, attaches it as `RexRoar-X.Y.Z.zip`, publishes
+the release, and commits the zip's
 version and hash to `nix/app.json` for the flake's `app` package. That build has no Rex
 installed, so its icon is the paw print.
 
@@ -70,3 +71,29 @@ A label on the pull request picks the size of the release:
 
 A push straight to `main` counts as a patch. The workflow pushes a `Release X.Y.Z` commit
 to `main`, so a branch rule that blocks pushes has to let GitHub Actions through.
+
+### Signing
+
+The release app is signed with a Developer ID and notarized by `scripts/sign-app.sh`, so
+macOS keeps its Accessibility grant across updates and Gatekeeper opens it. Local builds
+stay signed ad hoc.
+
+- The six secrets are in the `release` environment, limited to `main`: `MACOS_CERT_P12`
+  and `ASC_KEY_P8` (the `.p12` and `.p8` files, base64), `MACOS_CERT_PASSWORD`,
+  `APPLE_TEAM_ID`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. For a `workflow_run` the ref is always
+  `main`, so what keeps pull requests and forks out is that the workflow runs `main`'s copy
+  of the file and releases only on a push. Keep that `if:` as it is.
+- Only the signing step reads them, after the build. They go into a private temp folder
+  and a throwaway keychain that are removed when it ends, and are never printed.
+- The script checks the secrets before it builds a keychain: a pasted PEM or a wrong
+  password fails with a clear message (`spec/sign_app_test.sh`). It prints the
+  certificate's end date and warns when fewer than 60 days are left.
+- The app is signed with the hardened runtime and no entitlements. The script checks the
+  team ID, Apple's notarization, the stapled ticket and Gatekeeper before the zip is made.
+- Actions in the Release workflow are pinned to a commit. Each zip gets a build
+  attestation: `gh attestation verify RexRoar-X.Y.Z.zip -R sudovinh/rex-roar`.
+- The release stays a draft until the signed zip is attached. If the app job fails, fix
+  the cause and use **Re-run failed jobs** on that Release run. A full re-run skips it,
+  since `main` has moved on and the tag exists.
+- The certificate expires on 2028-01-20. Renew it before then and update the two
+  `MACOS_CERT_*` secrets. If a key leaks, revoke it at developer.apple.com and replace it.
