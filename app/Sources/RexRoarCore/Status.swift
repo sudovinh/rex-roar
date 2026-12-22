@@ -21,6 +21,8 @@ public struct Row: Decodable, Equatable {
     public var context: String?
     /// True when it is the focused pane of its session's active tab.
     public var focused: Bool?
+    /// The label of the tab it is in.
+    public var tab: String?
     /// The Rex host it runs on, by label. Nil for this Mac. Set by the app, not the feed.
     public var host: String?
 
@@ -33,7 +35,7 @@ public struct Row: Decodable, Equatable {
 extension Row {
     enum CodingKeys: String, CodingKey {
         case session_id, session, block_id, window_id, label, state, kind, app, msg, updated_at
-        case cwd, title, pid, progress, context, focused
+        case cwd, title, pid, progress, context, focused, tab
     }
 
     /// Only the ids and the state are needed. Any other field that is missing or has the
@@ -47,7 +49,7 @@ extension Row {
             label: extra(.label), state: try box.decode(String.self, forKey: .state), kind: extra(.kind),
             app: extra(.app), msg: extra(.msg), updated_at: extra(.updated_at), cwd: extra(.cwd),
             title: extra(.title), pid: extra(.pid), progress: extra(.progress), context: extra(.context),
-            focused: extra(.focused))
+            focused: extra(.focused), tab: extra(.tab))
     }
 }
 
@@ -221,20 +223,21 @@ public func fitScale(_ wanted: Double, rows: Int, barHeight: Double) -> Double {
 
 /// The agent Jump to Next Waiting goes to: the first one that isn't working, or the one
 /// after the terminal it went to `last` time, so repeated presses go round them all.
-public func nextWaiting(_ rows: [Row], after last: String?) -> Row? {
-    let waiting = rows.filter { $0.state != "working" }
+public func nextWaiting(_ rows: [Row], after last: String?, quiet patterns: [String] = []) -> Row? {
+    let waiting = rows.filter { $0.state != "working" && !hushed($0, patterns) }
     guard let at = waiting.firstIndex(where: { $0.block_id == last }) else { return waiting.first }
     return waiting[(at + 1) % waiting.count]
 }
 
 /// The rows that count toward the number and mood. A blocked report you have looked at
 /// stays listed, since it still waits on you, but no longer counts. A new report counts.
-public func waiting(_ rows: [Row], seen: Set<String>) -> [Row] {
-    rows.filter { $0.state != "working" && !seen.contains($0.key) }
+/// A quiet pane's finish or failure doesn't count; see `hushed`.
+public func waiting(_ rows: [Row], seen: Set<String>, quiet patterns: [String] = []) -> [Row] {
+    rows.filter { $0.state != "working" && !seen.contains($0.key) && !hushed($0, patterns) }
 }
 
-public func summarize(_ rows: [Row], seen: Set<String> = []) -> Summary {
-    let counted = waiting(rows, seen: seen)
+public func summarize(_ rows: [Row], seen: Set<String> = [], quiet patterns: [String] = []) -> Summary {
+    let counted = waiting(rows, seen: seen, quiet: patterns)
     let blocked = counted.filter(\.needsYou).count
     let done = counted.filter { $0.state == "done" }.count
     let mood: Mood =
