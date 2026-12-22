@@ -56,8 +56,10 @@ The best fix is upstream: ask the agent's maintainers to report OSC 7501 themsel
 1. Run the installer without reloading:
    `curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/install.sh | sh -s -- --yes --no-reload`
    It clones the latest release beside `init.lua`, adds a marked setup block, checks the
-   config, then builds the app into `~/Applications` and opens it. It needs macOS 14 and
-   Swift for the app. If it stops with an error, report it to the user.
+   config, then downloads that release's signed app, checks it, puts it in
+   `~/Applications` and opens it. It needs macOS 14. If a check fails it changes nothing
+   and stops with an error: report it to the user. Don't retry with `--build` (builds from
+   source, needs Swift) unless they ask.
 2. Ask the user before running `rex config reload`.
 3. Check the actions loaded: `rex actions | grep roar_` lists `roar_start`, `roar_stop`
    and `roar_next`.

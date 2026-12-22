@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     var snoozed: [Row] = []
     /// Fires when the next snooze ends.
     var wakeTimer: Timer?
+    let updater = Updater()
     /// One feed per server, keyed by host label, "" for this Mac.
     var feeds: [String: Process] = [:]
     /// The last list each feed printed.
@@ -187,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         render(old: [])
         for host in [""] + remoteHosts { startFeed(host) }
         if !UserDefaults.standard.bool(forKey: "setUp") { runSetup() }
+        updater.start()
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -316,7 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func render(old: [Row], quiet: Set<String> = [""], lengths: [String: TimeInterval] = [:], woke: Set<String> = []) {
         guard let button = item.button else { return }
-        let now = summarize(rows, seen: seen)
+        let now = summarize(rows, seen: seen, quiet: quietPanes)
         mood = now.mood
         button.title = now.count > 0 ? " \(now.count)" : ""
         button.setAccessibilityLabel("Rex Roar: \(now.count) waiting")
@@ -325,8 +327,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // A snoozed row that wakes up is news again. One you are looking at is not, nor is
         // a turn that finished quickly.
         let latest = news(old: old, new: rows)
-        let fresh = alerting(latest, quietHosts: quiet, looking: looking, lengths: lengths, minimum: minimumTurn)
-            + latest.filter { woke.contains(snoozeKey($0)) && quiet.contains($0.host ?? "") && !looking.contains($0.key) }
+        let panes = quietPanes
+        let fresh = alerting(latest, quietHosts: quiet, looking: looking, lengths: lengths, minimum: minimumTurn, quietPanes: panes)
+            + latest.filter {
+                woke.contains(snoozeKey($0)) && quiet.contains($0.host ?? "") && !looking.contains($0.key)
+                    && !RexRoarCore.quiet($0, patterns: panes)
+            }
         if alertsOn, !muted, let name = sounds.pick(fresh, important: importantSessions) { NSSound(named: name)?.play() }
         if alertsOn, banners { fresh.forEach { notify($0, lasted: lengths[$0.block_id]) } }
         if frames == nil {
@@ -539,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Times and context sizes move on while the menu is closed, so refill it as it opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
         checkBannerPermission()
+        updater.checkIfDue()
         let fresh = self.menu(detailed: true)
         menu.removeAllItems()
         for entry in fresh.items {
@@ -578,6 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             ("Working", { $0.state == "working" }),
         ]
         var number = 0
+        let panes = quietPanes
         for (title, belongs) in groups {
             let group = rows.filter(belongs)
             guard !group.isEmpty else { continue }
@@ -590,9 +598,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 entry.keyEquivalentModifierMask = []
                 entry.target = self
                 entry.representedObject = row.block_id
-                // Waiting more than half an hour, or blocked and already looked at: dimmed,
-                // so the fresh ones stand out.
-                if isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
+                // Waiting more than half an hour, blocked and already looked at, or a quiet
+                // pane that doesn't count: dimmed, so the fresh ones stand out. A quiet
+                // blocked pane still counts, so it isn't dimmed.
+                if RexRoarCore.quiet(row, patterns: panes) { entry.title += " · quiet" }
+                if RexRoarCore.hushed(row, panes) || isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
                     entry.attributedTitle = NSAttributedString(
                         string: entry.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor])
                 }
@@ -653,7 +663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 }
             }
         }
-        if !waiting(rows, seen: seen).isEmpty {
+        if !waiting(rows, seen: seen, quiet: quietPanes).isEmpty {
             let clear = menu.addItem(withTitle: "Mark All as Seen", action: #selector(markAllSeen), keyEquivalent: "")
             clear.target = self
         }
@@ -677,6 +687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             remote.target = self
             remote.toolTip = "Needed to go to an agent in another session. Rex → Settings → General → Remote Control."
         }
+        updater.items().forEach(menu.addItem)
         let settings = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: "")
         settings.submenu = settingsMenu(detailed: detailed)
         let test = menu.addItem(withTitle: "Test Roar", action: #selector(testRoar), keyEquivalent: "")
@@ -831,7 +842,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func jumpToNext() {
-        guard let row = nextWaiting(rows, after: lastJump) else { return NSSound.beep() }
+        guard let row = nextWaiting(rows, after: lastJump, quiet: quietPanes) else { return NSSound.beep() }
         lastJump = row.block_id
         jump(to: row)
     }

@@ -19,7 +19,7 @@ end)
 local TERMINAL = "com.superlogical.terminal"
 
 -- sessions: { { id, label, focused = block id, optional,
---   blocks = { { id, records = {...}, creator, cwd, title = optional } } } }
+--   blocks = { { id, records = {...}, creator, cwd, title, tab = optional } } } }
 -- The fake records every call in `rex.calls` and every action in `rex.actions`.
 function helper.fake_rex(sessions)
   local rex = { calls = {}, actions = {}, block = {} }
@@ -36,15 +36,13 @@ function helper.fake_rex(sessions)
     end
     for _, s in ipairs(sessions) do
       if s.id == args.session_id and method == "session.view" then
-        -- Every block has its own window; `focused` names the active one.
-        if not s.focused then
-          return { windows = {} }
+        -- Every block has its own window, labelled `tab`; `focused` names the active one.
+        local windows = {}
+        for _, b in ipairs(s.blocks) do
+          windows[#windows + 1] =
+            { window_id = "window:" .. b.id, label = b.tab, focused_block_id = b.id }
         end
-        local window = "window:" .. s.focused
-        return {
-          active_window_id = window,
-          windows = { { window_id = window, focused_block_id = s.focused } },
-        }
+        return { active_window_id = s.focused and "window:" .. s.focused, windows = windows }
       end
       if s.id == args.session_id then
         local out = {}

@@ -217,6 +217,144 @@ chmod +x "$TMP/l/bin/rex"
 expect "uninstall refuses when the config still needs the clone" sh -c '! PATH="$2:$PATH" $SH "$1/uninstall.sh" --yes --no-reload </dev/null >/dev/null 2>&1' _ "$ROOT" "$TMP/l/bin"
 expect "clone put back" [ -f "$TMP/l/rex-roar/lua/rex-roar/init.lua" ]
 
+# The app comes from the release zip, checked before it replaces anything. Needs macOS's
+# codesign and ditto. Fake curl, spctl and open; nothing touches the network.
+if [ "$(uname)" = Darwin ]; then
+  export REX_CONFIG="$TMP/m/init.lua"
+  S=$TMP/m/bin
+  mkdir -p "$S" "$TMP/m/zips"
+  # A zip of an ad hoc signed app with this bundle id and VERSION. TAMPER changes it
+  # after signing. STAMP, if set, is the commit it says it was built from.
+  fakezip() { # NAME VERSION [TAMPER]
+    a="$TMP/m/build/$1/Rex Roar.app"
+    mkdir -p "$a/Contents/MacOS"
+    printf '#!/bin/sh\nsleep 0\n' >"$a/Contents/MacOS/RexRoar"
+    chmod +x "$a/Contents/MacOS/RexRoar"
+    cat >"$a/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>RexRoar</string>
+  <key>CFBundleIdentifier</key><string>com.sudovinh.rex-roar</string>
+  <key>CFBundleShortVersionString</key><string>$2</string>
+  ${STAMP:+<key>RexRoarCommit</key><string>$STAMP</string>}
+</dict></plist>
+PLIST
+    codesign --force --sign - "$a" 2>/dev/null
+    [ -z "${3:-}" ] || echo '# changed' >>"$a/Contents/MacOS/RexRoar"
+    ditto -c -k --keepParent "$a" "$TMP/m/zips/$1.zip"
+  }
+  STAMP=$(git -C "$R" rev-parse v0.0.2)
+  fakezip stamped 0.0.2
+  STAMP=$(git -C "$R" rev-parse v0.0.1)
+  fakezip misstamped 0.0.2
+  STAMP=
+  fakezip good 0.0.2
+  fakezip old 0.0.1
+  fakezip tampered 0.0.2 yes
+  cat >"$S/curl" <<'STUB'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+  case $1 in -o) out=$2; shift ;; -*) ;; *) url=$1 ;; esac
+  shift
+done
+echo "$url" >>"$FAKE_LOG.url"
+case $url in *"${FAKE_MISSING:-@none@}"*) exit 22 ;; esac
+cp "$FAKE_ZIP" "$out"
+STUB
+  printf '#!/bin/sh\nexit "${FAKE_SPCTL:-0}"\n' >"$S/spctl"
+  printf '#!/bin/sh\necho "$*" >"$FAKE_LOG.open"\n' >"$S/open"
+  # install.sh and the app's updater must check the same signing requirement.
+  REQ=$(sed -n "s/^REQUIREMENT='\(.*\)'$/\1/p" "$ROOT/install.sh")
+  SWIFT_REQ=$(sed -n 's/^public let releaseRequirement = #"\(.*\)"#$/\1/p' "$ROOT/app/Sources/RexRoarCore/Update.swift")
+  same_requirement() { [ -n "$REQ" ] && [ "$REQ" = "$SWIFT_REQ" ]; }
+  expect "install.sh and the updater check the same requirement" same_requirement
+  expect "the requirement is anchored to Apple" [ "${REQ#anchor apple generic and }" != "$REQ" ]
+  export REQ
+  # Our Developer ID, faked: the real codesign, but our exact requirement counts as met.
+  mkdir -p "$TMP/m/team"
+  cat >"$TMP/m/team/codesign" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  shift
+  [ "$a" = "-R=$REQ" ] || set -- "$@" "$a"
+done
+exec /usr/bin/codesign "$@"
+STUB
+  chmod +x "$S"/* "$TMP/m/team/codesign"
+  export FAKE_LOG="$TMP/m/log"
+  APP="$REX_ROAR_APPS/Rex Roar.app"
+  SPCTL=0
+  FAKE_MISSING=
+  install_app() { # ZIP [STUB DIR...]
+    FAKE_ZIP="$TMP/m/zips/$1.zip"
+    shift
+    p=$S
+    for d in "$@"; do p=$d:$p; done
+    FAKE_ZIP=$FAKE_ZIP FAKE_SPCTL=$SPCTL FAKE_MISSING=$FAKE_MISSING PATH="$p:$PATH" "$SH" "$ROOT/install.sh" --yes --no-reload </dev/null >"$TMP/out" 2>&1
+  }
+  installs_fail() { ! install_app "$@"; }
+  app_version() { plutil -extract CFBundleShortVersionString raw -o - "$APP/Contents/Info.plist"; }
+  no_leftovers() { [ "$(find "$REX_ROAR_APPS" -mindepth 1 -maxdepth 1 ! -name 'Rex Roar.app' | wc -l)" -eq 0 ]; }
+
+  rm -rf "$REX_ROAR_APPS"
+  FAKE_MISSING=/releases/
+  expect "fails when no release has an app" installs_fail good "$TMP/m/team"
+  FAKE_MISSING=
+  expect "no clone left when no release has an app" [ ! -e "$TMP/m/rex-roar" ]
+  rm -f "$FAKE_LOG.url"
+  expect "installs the release app" install_app good "$TMP/m/team"
+  expect "app at the release version" [ "$(app_version)" = 0.0.2 ]
+  expect "downloads the zip for the cloned tag" grep -q '/releases/download/v0.0.2/RexRoar-0.0.2.zip$' "$FAKE_LOG.url"
+  expect "opens the app" grep -qF "$APP" "$FAKE_LOG.open"
+  expect "leaves no temp files" no_leftovers
+
+  # Each bad zip fails and keeps the old app.
+  rm -rf "$APP"
+  ditto -x -k "$TMP/m/zips/old.zip" "$REX_ROAR_APPS"
+  expect "refuses an app from another team" installs_fail good
+  expect "old app kept (team)" [ "$(app_version)" = 0.0.1 ]
+  expect "refuses a broken signature" installs_fail tampered "$TMP/m/team"
+  expect "old app kept (signature)" [ "$(app_version)" = 0.0.1 ]
+  SPCTL=3
+  expect "refuses an app Gatekeeper rejects" installs_fail good "$TMP/m/team"
+  SPCTL=0
+  expect "old app kept (Gatekeeper)" [ "$(app_version)" = 0.0.1 ]
+  expect "refuses an app of another version" installs_fail old "$TMP/m/team"
+  expect "old app kept (version)" [ "$(app_version)" = 0.0.1 ]
+  expect "leaves no temp files after a refusal" no_leftovers
+  expect "refuses an app built from another commit" installs_fail misstamped "$TMP/m/team"
+  expect "old app kept (commit)" [ "$(app_version)" = 0.0.1 ]
+  expect "accepts an app built from the tag" install_app stamped "$TMP/m/team"
+  expect "app at the release version (stamped)" [ "$(app_version)" = 0.0.2 ]
+
+  # A new tag whose release has no zip yet: install the one before, and change nothing else.
+  g tag v0.0.4
+  FAKE_MISSING=/v0.0.4/
+  expect "skips a release with no app yet" install_app good "$TMP/m/team"
+  FAKE_MISSING=
+  expect "clone stays at the release with an app" [ "$(git -C "$TMP/m/rex-roar" describe --tags --exact-match)" = v0.0.2 ]
+  g tag -d v0.0.4 >/dev/null
+
+  # A clone that follows a branch has no release app, so its app is built from it.
+  export REX_CONFIG="$TMP/n/init.lua"
+  mkdir -p "$TMP/n/bin"
+  git clone --quiet "$R" "$TMP/n/rex-roar"
+  mkdir -p "$TMP/n/rex-roar/scripts"
+  printf '#!/bin/sh\nmkdir -p "$1/Rex Roar.app"\necho built >"$1/Rex Roar.app/built"\n' >"$TMP/n/rex-roar/scripts/build-app.sh"
+  git -C "$TMP/n/rex-roar" add scripts
+  git -C "$TMP/n/rex-roar" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet -m build
+  printf '#!/bin/sh\nexit 0\n' >"$TMP/n/bin/swift"
+  chmod +x "$TMP/n/bin/swift"
+  printf 'require "rex-roar".setup({})\n' >"$REX_CONFIG"
+  rm -f "$FAKE_LOG.url"
+  expect "builds the app for a clone on a branch" install_app good "$TMP/n/bin"
+  built_not_downloaded() { [ -f "$APP/built" ] && [ ! -e "$FAKE_LOG.url" ]; }
+  expect "built, not downloaded" built_not_downloaded
+else
+  echo "skip release app tests (needs macOS)"
+fi
+
 [ "$FAILS" = 0 ] || {
   echo "$FAILS failed"
   exit 1

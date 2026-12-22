@@ -37,14 +37,23 @@ agent. Anything that reports to Rex shows up.
 
 ## Install
 
-Needs macOS 14, Rex, git and Swift (`xcode-select --install`).
+Needs macOS 14, Rex and git.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/install.sh | sh
 ```
 
-This clones the plugin beside your Rex `init.lua`, adds a marked setup block, builds the
-app into `~/Applications` and opens it. Run it again to update.
+This clones the latest release beside your Rex `init.lua`, adds a marked setup block,
+downloads that release's signed app into `~/Applications` and opens it. It checks the
+app's signature, team and notarization before changing anything, and stops if any check
+fails. Run it again to update. To build the app from source instead, add `--build` (`sh
+-s -- --build`); that needs Swift (`xcode-select --install`). A clone you switched to a
+branch always builds from source.
+
+The app checks GitHub for a new release once a day and offers **Update to X.Y.Z…** in its
+menu. For an `install.sh` install, that downloads the signed release, checks its
+signature, moves the plugin to the release and restarts the app. Then click **Reload Rex
+Config** to load the new plugin. A Nix install or a local build only links the release.
 
 The first launch offers to turn on banners. To remove everything:
 
@@ -72,7 +81,7 @@ sh scripts/build-app.sh ~/Applications && open ~/Applications/"Rex Roar.app"
 
 ### Nix
 
-The repo is a flake. It puts `roar-status` and `roar-usage` on your PATH, and the plugin
+The repo is a flake. It puts `roar-status`, `roar-usage` and `roar-list` on your PATH, and the plugin
 files under `share/rex/rex-roar`:
 
 ```sh
@@ -165,6 +174,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Sound** | Plays a sound when an agent gets blocked or fails. |
 | **Sounds** | A sound for each event: blocked, failed, finished (none by default) and an important session. |
 | **Important Sessions** | Agents in these sessions play the Important Session sound instead. |
+| **Quiet Panes** | Panes or tabs whose label starts with one of these make no sound or banner, and their finishes and failures don't count. A blocked one still counts. They stay in the menu tagged "quiet", dimmed unless blocked. `↳` by default, for subagent tabs, so after updating, subagent finishes are quiet. Empty turns it off. |
 | **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and it clears from the count. Only while you are at the Mac, and only for this Mac's sessions. On by default, but needs Accessibility permission: until macOS allows it, the item reads "Allow Accessibility…". |
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
 | **Banners for Finished Turns** | Always, or only after a turn of 30 seconds, 1 minute or 5 minutes. A quick finish makes no sound or banner. |
@@ -174,6 +184,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Animate** | Off holds Rex still, so only its sign and count change. macOS Reduce Motion does the same. |
 | **Hunt When Idle** | Off by default. Lets Rex [go hunting](#it-goes-hunting) along the menu bar. |
 | **Launch at Login** | Starts rex-roar when you log in. |
+| **Check for Updates** | Asks GitHub for a new release now. It also asks once a day. |
 | **Mark All as Seen** | Clears every waiting agent from the count. |
 | **Test Roar** | Plays the blocked animation for a few seconds, with the sound and a sample banner if those are on. |
 | **Run Setup…** | Asks for banner permission and opens Notifications settings. Also shows where to turn on Remote Control in Rex (Settings → General → Remote Control), and opens Rex Settings if it is off. While it is off, the menu has **Turn On Remote Control in Rex…**. |
@@ -194,6 +205,21 @@ Bind one in `init.lua`:
 rex.bind("cmd+shift+j", "roar_next")
 ```
 
+## Command line
+
+`roar-list` prints every agent's status once, most urgent first, without the app:
+
+```console
+$ ~/.config/rex/rex-roar/bin/roar-list
+blocked	work	shell	claude-code	Wants to run rm -rf build
+done	home	logs	pi	Tests pass
+working	home	shell	codex
+```
+
+Each line is state, session, pane, app and message, separated by tabs. `--json` prints
+the line the app reads; its fields may change between releases. `-S HOST` lists a
+remote Rex server.
+
 ## Supported agents
 
 Claude Code, Pi and OpenCode are tested. Codex, Antigravity CLI, Crush, Goose, Copilot
@@ -209,8 +235,9 @@ hook examples.
   settings. Without it, Rex comes to the front on the session it was showing.
 - Quiet While You Watch reads the session name from Rex's window title. Since 0.2.5 the
   release app is signed with a Developer ID and keeps its Accessibility permission across
-  updates. The first update to a signed release asks for it once more. An app built by `install.sh` is
-  signed ad hoc, so macOS asks again after each rebuild.
+  updates. The first update to a signed release asks for it once more. An app you build
+  yourself (`--build` or `scripts/build-app.sh`) is signed ad hoc, so macOS asks again after
+  each rebuild.
 - OpenCode shows finished and failed only with its **Terminal result badges** experiment on.
 
 ## Docs

@@ -120,6 +120,21 @@ describe("status.snapshot", function()
     assert.same({ b2 = true }, focused)
   end)
 
+  it("adds the label of each terminal's tab", function()
+    local rex = helper.fake_rex({
+      {
+        id = "s1",
+        label = "work",
+        blocks = {
+          { id = "b1", tab = "\226\128\139↳ ideas", records = { { state = "done" } } },
+          { id = "b2", records = { { state = "done" } } },
+        },
+      },
+    })
+    local rows = status.snapshot(rex)
+    assert.same({ "\226\128\139↳ ideas" }, { rows[1].tab, rows[2].tab })
+  end)
+
   it("names every session, with agents or not", function()
     local rex = helper.fake_rex({
       { id = "s1", label = "work", blocks = { { id = "b1", records = { { state = "done" } } } } },
@@ -131,5 +146,53 @@ describe("status.snapshot", function()
 
   it("returns nothing when the server has no sessions", function()
     assert.same({}, status.snapshot(helper.fake_rex({})))
+  end)
+end)
+
+describe("status.lines", function()
+  it("prints one tab-separated line per agent: state, session, pane, app, message", function()
+    local rows = {
+      { state = "blocked", session = "my work", label = "shell", app = "claude-code", msg = "rm?" },
+      { state = "done", session = "home", label = "logs", app = "pi" },
+      { state = "working", session = "home" },
+    }
+    assert.same(
+      "blocked\tmy work\tshell\tclaude-code\trm?\ndone\thome\tlogs\tpi\t\nworking\thome\t-\t-\t\n",
+      status.lines(rows)
+    )
+  end)
+
+  it("keeps each field on one line, without tabs or control characters", function()
+    local rows = {
+      { state = "done", session = "s\tt", label = "p", app = "a", msg = "a\nb\27]52;c;x\7" },
+    }
+    assert.same("done\ts t\tp\ta\ta b ]52;c;x\n", status.lines(rows))
+  end)
+
+  it("prints nothing when there are no agents", function()
+    assert.same("", status.lines({}))
+  end)
+end)
+
+describe("status.snapshot with a window that has no id", function()
+  it("still reads the rows", function()
+    local rex = helper.fake_rex({
+      {
+        id = "s1",
+        label = "work",
+        blocks = { { id = "b1", tab = "main", records = { { state = "done" } } } },
+      },
+    })
+    local call = rex.call
+    rex.call = function(method, args)
+      local out = call(method, args)
+      if method == "session.view" then
+        table.insert(out.windows, 1, { label = "odd" })
+      end
+      return out
+    end
+    local rows = status.snapshot(rex)
+    assert.same(1, #rows)
+    assert.same("main", rows[1].tab)
   end)
 end)

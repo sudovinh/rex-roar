@@ -18,6 +18,10 @@ agent ──OSC 7501──▶ Rex ──▶ feed.lua (rex do --all) ──JSON l
    window title once a second (Quiet While You Watch), and an open Peek window every 2
    seconds.
 
+`bin/roar-list` runs `list.lua` the same way. It takes one snapshot, prints it (as text,
+or as the feed's JSON line with `--json`) and exits. It still listens to one event, since
+other sessions can't be read without a listener.
+
 The app runs the copy of `feed.lua` and `status.lua` inside its bundle, so a change to
 the Lua shows only after the app is rebuilt. Set `REX_ROAR_FEED` to a `feed.lua` path to
 run another copy.
@@ -29,12 +33,13 @@ keeps the root record. One line looks like this:
 
 ```json
 {"rows":[{"session_id":"…","session":"dotfiles","block_id":"…","window_id":"…",
-  "label":"…","state":"blocked","kind":"question","app":"claude-code","msg":"…",
+  "label":"…","tab":"…","state":"blocked","kind":"question","app":"claude-code","msg":"…",
   "updated_at":"2026-12-14T15:24:46-08:00","pid":51827,"cwd":"/Users/me/dotfiles",
   "title":"Tidy zsh config","progress":40,"context":"62%"}]}
 ```
 
-`cwd` is the foreground process's folder and `title` is the terminal's title. `context`
+`label` is the pane's label and `tab` its tab's, from `session.view`. `cwd` is the
+foreground process's folder and `title` is the terminal's title. `context`
 is the message of a child record named `context`, if the agent sent one. `focused` is
 true for the focused pane of the session's active tab. Any of the last six can be missing.
 
@@ -42,7 +47,8 @@ Rows are sorted: blocked and failed first, then finished, then working.
 
 ## Mood
 
-`RexRoarCore` turns the rows into one mood. The worst state wins.
+`RexRoarCore` turns the rows into one mood. The worst state wins. A quiet pane's `done`
+or `error` is left out (see [Sound and banners](#sound-and-banners)).
 
 | Mood | When |
 | --- | --- |
@@ -95,11 +101,19 @@ just reconnected. A working agent can't be snoozed.
 
 A row is news when it is not `working` and its key was not in the last list. Rows in a
 feed's first list were already waiting, so they are not news. A row you are watching is
-not news, and nor is a finished turn shorter than **Banners for Finished Turns**. The app
+not news, and nor is a finished turn shorter than **Banners for Finished Turns**, or a
+row in a quiet pane. The app
 times a turn from the first list that shows it working to the first that doesn't
 (`TurnClock`). A length is used for that list only, and a terminal missing for a moment,
 as while its feed restarts, keeps its start. So a turn it didn't see start always
 counts. `alerting` in `RexRoarCore` makes these choices and is tested.
+
+A pane is quiet when its label or its tab's label starts with one of the **Quiet Panes**
+patterns, after zero-width characters and leading spaces are dropped (`quiet` in
+`RexRoarCore`). The default, `↳`, matches subagent tabs such as `↳ ideas`. A quiet pane's
+finish or failure doesn't count toward the mood or the number, and Jump to Next Waiting
+skips it. A quiet blocked pane still counts, since it holds up the agent that started it,
+but makes no sound or banner. Quiet rows stay in the menu, dimmed and tagged "quiet".
 
 News plays one sound: the Important Session sound if any row is in an important session,
 otherwise the sound of the most urgent event. It shows one banner per terminal. A newer
@@ -151,6 +165,33 @@ it is the one Rex app connected from elsewhere; with none or several, `-C` is le
 `roar_next` opens `rexroar://next`, which goes to the first row that needs you. The
 global hotkey (Carbon `RegisterEventHotKey`, no permission needed) does the same.
 
+## Updates
+
+Once a day, and when the menu opens if a day has passed, the app asks
+`api.github.com/repos/sudovinh/rex-roar/releases/latest`. If that fails it tries again an
+hour later. **Settings → Check for Updates** asks at once. A tag that isn't `vX.Y.Z` is
+ignored. If it is newer than the app, the menu offers it. What a click does depends on
+where the app runs from (`installKind` in `Update.swift`):
+
+- Under `/nix/store`, `/Applications/Nix Apps` or `~/Applications/Home Manager Apps`: Nix
+  owns the files, so it opens the release page.
+- Our signed release at `~/Applications/Rex Roar.app`, with a `rex-roar` clone detached
+  at a release beside the `init.lua` that `rex config check` reports (what `install.sh`
+  sets up): it downloads `RexRoar-X.Y.Z.zip` from the release and unzips it to a temp
+  folder. It refuses the app unless `codesign --verify --strict` passes, its version is
+  X.Y.Z, it meets `releaseRequirement` (Apple's Developer ID for team `3EG86HNY22`,
+  bundle ID `com.sudovinh.rex-roar`), and `spctl --assess` accepts it. The tag `vX.Y.Z`
+  must name the commit stamped in the app's `Info.plist` (`RexRoarCommit`, written by
+  `build-app.sh`). Then it checks out that commit, checks `rex config check --json` lists
+  `roar_start`, swaps the app in with one rename and restarts. If a step fails the clone
+  goes back. After the restart the menu shows **Reload Rex Config** until a reload works,
+  or for a day; Rex is never reloaded without that click. Git runs with no terminal, so it
+  fails rather than wait for a password, and each tool is stopped after two minutes.
+- Anywhere else, such as a local build or a clone on a branch: it opens the release page.
+
+The plugin code it checks out is the commit the signed app was built from, and no
+script from the release is run.
+
 ## What is stored
 
 Settings are in the app's defaults, `com.sudovinh.rex-roar`. Claude's usage limits are in
@@ -170,7 +211,10 @@ the `NSWindow Frame RexRoarPeek` default.
 | `setUp` | The first-run setup has been shown. |
 | `soundBlocked`, `soundError`, `soundDone`, `soundImportant` | Sound names. Empty is none. |
 | `importantSessions` | Labels of important sessions. |
+| `quietPanes` | Quiet Panes label patterns. Missing is `↳`; empty is off. |
 | `minimumTurn` | Seconds a turn must last for its finish to be news. 0 is always. |
 | `pausedUntil` | When paused alerts start again. |
 | `hotKeyName` | The hotkey, by name, such as `⌃⌥⌘J` or `Off`. A new install starts on ⌃⌥⌘J; an update from a version without it starts on Off. |
 | `hosts` | Labels of the remote hosts to watch. |
+| `updateLatest`, `updateCheckedAt` | The newest release seen, and when GitHub last answered. |
+| `updateReloadPendingSince` | When an update ran; the menu offers Reload Rex Config. |

@@ -21,12 +21,15 @@ Layout:
 - `lua/rex-roar/feed.lua` is the script the app runs with `rex do --all`. The app runs
   the copy in its bundle, so run `make app` after changing the Lua.
 - `lua/rex-roar/init.lua` defines the palette actions.
+- `lua/rex-roar/list.lua` prints the list once, for `bin/roar-list`.
 - `bin/roar-status` sends a status to Rex from an agent's hooks.
 - `app/` is the Swift package: `RexRoarCore` (decoding and mood, tested) and `RexRoar`
   (the menu bar app).
 
 `make test-install` runs `install.sh` and `uninstall.sh` against temp folders. It never
-reloads Rex, builds the app, or touches your config.
+reloads Rex, builds the app, downloads anything, or touches your config. On macOS it checks
+the release app install with fake zips of ad hoc signed apps. CI runs it on Linux and
+macOS.
 
 To try the hunt without waiting, run the app with `--hunt`. Rex heads out at once,
 whatever the agents are doing, and prints where it and its prey are:
