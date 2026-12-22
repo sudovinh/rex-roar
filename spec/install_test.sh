@@ -264,14 +264,20 @@ cp "$FAKE_ZIP" "$out"
 STUB
   printf '#!/bin/sh\nexit "${FAKE_SPCTL:-0}"\n' >"$S/spctl"
   printf '#!/bin/sh\necho "$*" >"$FAKE_LOG.open"\n' >"$S/open"
+  # install.sh and the app's updater must check the same signing requirement.
+  REQ=$(sed -n "s/^REQUIREMENT='\(.*\)'$/\1/p" "$ROOT/install.sh")
+  SWIFT_REQ=$(sed -n 's/^public let releaseRequirement = #"\(.*\)"#$/\1/p' "$ROOT/app/Sources/RexRoarCore/Update.swift")
+  same_requirement() { [ -n "$REQ" ] && [ "$REQ" = "$SWIFT_REQ" ]; }
+  expect "install.sh and the updater check the same requirement" same_requirement
+  expect "the requirement is anchored to Apple" [ "${REQ#anchor apple generic and }" != "$REQ" ]
+  export REQ
   # Our Developer ID, faked: the real codesign, but our exact requirement counts as met.
   mkdir -p "$TMP/m/team"
   cat >"$TMP/m/team/codesign" <<'STUB'
 #!/bin/sh
-ours='-R=anchor apple generic and identifier "com.sudovinh.rex-roar" and certificate leaf[subject.OU] = "3EG86HNY22" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]'
 for a in "$@"; do
   shift
-  [ "$a" = "$ours" ] || set -- "$@" "$a"
+  [ "$a" = "-R=$REQ" ] || set -- "$@" "$a"
 done
 exec /usr/bin/codesign "$@"
 STUB
@@ -343,7 +349,8 @@ STUB
   printf 'require "rex-roar".setup({})\n' >"$REX_CONFIG"
   rm -f "$FAKE_LOG.url"
   expect "builds the app for a clone on a branch" install_app good "$TMP/n/bin"
-  expect "built, not downloaded" [ -f "$APP/built" ] && [ ! -e "$FAKE_LOG.url" ]
+  built_not_downloaded() { [ -f "$APP/built" ] && [ ! -e "$FAKE_LOG.url" ]; }
+  expect "built, not downloaded" built_not_downloaded
 else
   echo "skip release app tests (needs macOS)"
 fi

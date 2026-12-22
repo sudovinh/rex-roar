@@ -131,7 +131,8 @@ final class UpdateTests: XCTestCase {
 
     @discardableResult
     func git(_ args: String..., in dir: URL) throws -> String {
-        try runGit(["-C", dir.path] + args)
+        // The developer's own git config (signing, hooks) stays out of the tests.
+        try runGit(["-C", dir.path, "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null"] + args)
     }
 
     /// An upstream with tags v0.1.0 and v0.2.0, and a clone detached at v0.1.0 as install.sh leaves it.
@@ -269,5 +270,20 @@ final class UpdateTests: XCTestCase {
 
     func testAnAdHocAppIsNotARelease() throws {
         XCTAssertFalse(signedRelease(try makeApp(version: "0.3.0")))
+    }
+
+    // MARK: Running tools
+
+    func testStopsAToolThatHangs() {
+        let start = Date()
+        XCTAssertThrowsError(try RexRoarCore.run(URL(fileURLWithPath: "/bin/sleep"), ["30"], timeout: 0.5))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+    }
+
+    func testGitNeverPrompts() throws {
+        XCTAssertEqual(gitEnvironment["GIT_TERMINAL_PROMPT"], "0")
+        XCTAssertEqual(gitEnvironment["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")
+        let printed = try RexRoarCore.run(URL(fileURLWithPath: "/usr/bin/env"), [], environment: gitEnvironment)
+        XCTAssertTrue(printed.contains("GIT_TERMINAL_PROMPT=0"))
     }
 }

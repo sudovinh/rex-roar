@@ -125,18 +125,17 @@ latest_tag() { # DIR
   git -C "$1" tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1 || true
 }
 
-# The release app: signed by Apple's Developer ID for our team, notarized, this version.
-# The app's updater checks the same requirement (releaseRequirement in Update.swift).
-TEAM_ID=3EG86HNY22
-BUNDLE_ID=com.sudovinh.rex-roar
-REQUIREMENT="anchor apple generic and identifier \"$BUNDLE_ID\" and certificate leaf[subject.OU] = \"$TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]"
+# The release app: signed by Apple's Developer ID for team 3EG86HNY22, for bundle ID
+# com.sudovinh.rex-roar, notarized, this version. The app's updater checks the same
+# requirement (releaseRequirement in Update.swift); spec/install_test.sh compares them.
+REQUIREMENT='anchor apple generic and identifier "com.sudovinh.rex-roar" and certificate leaf[subject.OU] = "3EG86HNY22" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]'
 check_app() { # APP VERSION
   codesign --verify --strict "$1" >&2 || {
     say "the app's signature is not valid" >&2
     return 1
   }
   codesign --verify --strict -R="$REQUIREMENT" "$1" >&2 || {
-    say "the app is not $BUNDLE_ID signed with team $TEAM_ID's Developer ID" >&2
+    say "the app is not Rex Roar signed with our Developer ID" >&2
     return 1
   }
   v=$(plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null) || v=
@@ -160,7 +159,7 @@ fetch_release() { # DIR
   for tag in $(git -C "$1" tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 3); do
     version=${tag#v}
     url=${REPO%.git}/releases/download/$tag/RexRoar-$version.zip
-    if ! curl -fsSL --proto =https --proto-redir =https -o "$work/app.zip" "$url"; then
+    if ! curl -fsSL --proto =https --proto-redir =https --connect-timeout 20 --max-time 300 -o "$work/app.zip" "$url"; then
       say "No app for $tag yet; trying the release before it"
       continue
     fi
@@ -209,7 +208,20 @@ CLONED=0
 tmp=
 work=
 SETTLED=0
-trap '[ -z "$tmp" ] || rm -rf "$tmp"; [ -z "$work" ] || rm -rf "$work"; [ "$SETTLED" = 1 ] || [ "$CLONED" = 0 ] || rm -rf "$DEST"' EXIT
+# If stopped between the two moves of swap_release, the old app goes back first.
+cleanup() {
+  [ -z "$tmp" ] || rm -rf "$tmp"
+  if [ -n "$work" ]; then
+    if [ -e "$work/old.app" ] && [ ! -e "$APPS/Rex Roar.app" ]; then
+      mv "$work/old.app" "$APPS/Rex Roar.app" || true
+    fi
+    rm -rf "$work"
+  fi
+  [ "$SETTLED" = 1 ] || [ "$CLONED" = 0 ] || rm -rf "$DEST"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [ -d "$DEST/.git" ]; then
   origin=$(git -C "$DEST" remote get-url origin 2>/dev/null || true)
   case $origin in

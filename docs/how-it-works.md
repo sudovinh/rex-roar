@@ -168,7 +168,8 @@ global hotkey (Carbon `RegisterEventHotKey`, no permission needed) does the same
 ## Updates
 
 Once a day, and when the menu opens if a day has passed, the app asks
-`api.github.com/repos/sudovinh/rex-roar/releases/latest`. A tag that isn't `vX.Y.Z` is
+`api.github.com/repos/sudovinh/rex-roar/releases/latest`. If that fails it tries again an
+hour later. **Settings → Check for Updates** asks at once. A tag that isn't `vX.Y.Z` is
 ignored. If it is newer than the app, the menu offers it. What a click does depends on
 where the app runs from (`installKind` in `Update.swift`):
 
@@ -183,8 +184,9 @@ where the app runs from (`installKind` in `Update.swift`):
   must name the commit stamped in the app's `Info.plist` (`RexRoarCommit`, written by
   `build-app.sh`). Then it checks out that commit, checks `rex config check --json` lists
   `roar_start`, swaps the app in with one rename and restarts. If a step fails the clone
-  goes back. After the restart the menu shows **Reload Rex Config**; Rex is never
-  reloaded without that click.
+  goes back. After the restart the menu shows **Reload Rex Config** until a reload works,
+  or for a day; Rex is never reloaded without that click. Git runs with no terminal, so it
+  fails rather than wait for a password, and each tool is stopped after two minutes.
 - Anywhere else, such as a local build or a clone on a branch: it opens the release page.
 
 The plugin code it checks out is the commit the signed app was built from, and no
@@ -214,5 +216,5 @@ the `NSWindow Frame RexRoarPeek` default.
 | `pausedUntil` | When paused alerts start again. |
 | `hotKeyName` | The hotkey, by name, such as `⌃⌥⌘J` or `Off`. A new install starts on ⌃⌥⌘J; an update from a version without it starts on Off. |
 | `hosts` | Labels of the remote hosts to watch. |
-| `updateLatest`, `updateCheckedAt` | The newest release seen, and when GitHub was last asked. |
-| `updateReloadPending` | An update just ran; the menu offers Reload Rex Config. |
+| `updateLatest`, `updateCheckedAt` | The newest release seen, and when GitHub last answered. |
+| `updateReloadPendingSince` | When an update ran; the menu offers Reload Rex Config. |

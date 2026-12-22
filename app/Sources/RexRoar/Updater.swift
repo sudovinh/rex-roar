@@ -8,6 +8,9 @@ final class Updater: NSObject {
     let running = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
     var kind: InstallKind = .other
     var busy = false
+    /// When the install kind was last worked out, and when GitHub was last asked.
+    var detectedAt: Date?
+    var askedAt: Date?
 
     /// The newest release seen, kept across restarts.
     var latest: Version? {
@@ -21,38 +24,90 @@ final class Updater: NSObject {
     }
 
     /// Set just before an update relaunches the app, so the new one offers to reload Rex.
+    /// After a day it is assumed Rex was reloaded some other way.
     var reloadPending: Bool {
-        get { defaults.bool(forKey: "updateReloadPending") }
-        set { defaults.set(newValue, forKey: "updateReloadPending") }
+        get {
+            guard let since = defaults.object(forKey: "updateReloadPendingSince") as? Date else { return false }
+            return abs(Date().timeIntervalSince(since)) < 86_400
+        }
+        set { defaults.set(newValue ? Date() : nil, forKey: "updateReloadPendingSince") }
     }
 
     var available: Version? { newerVersion(latest: latest, running: running) }
 
     func start() {
-        DispatchQueue.global().async {
-            let app = Bundle.main.bundleURL
-            let kind = installKind(
-                app: app, home: FileManager.default.homeDirectoryForCurrentUser,
-                configDir: rexConfigDir(), signedRelease: signedRelease(app), isReleaseClone: detachedClone)
-            DispatchQueue.main.async { self.kind = kind }
-        }
         let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.checkIfDue() }
         RunLoop.main.add(timer, forMode: .common)
         checkIfDue()
     }
 
-    /// Asks GitHub for the latest release if the last ask was over a day ago. A failed ask
-    /// counts too, so being offline doesn't mean asking on every menu open.
+    /// Works out how the app was installed. Done again later, at most once a minute, while
+    /// it isn't Nix: Rex may not have answered yet at login.
+    func detectKind() {
+        if case .nix = kind { return }
+        if let detectedAt, Date().timeIntervalSince(detectedAt) < 60 { return }
+        detectedAt = Date()
+        DispatchQueue.global().async {
+            let app = Bundle.main.bundleURL
+            let kind = installKind(
+                app: app, home: FileManager.default.homeDirectoryForCurrentUser,
+                configDir: rexConfigDir(), signedRelease: signedRelease(app), isReleaseClone: detachedClone)
+            DispatchQueue.main.async { if !self.busy { self.kind = kind } }
+        }
+    }
+
+    /// Asks GitHub for the latest release if the last answer is over a day old. A failed
+    /// ask is tried again after an hour, not on every menu open.
     func checkIfDue() {
+        detectKind()
         guard checkDue(last: checkedAt, now: Date()) else { return }
-        checkedAt = Date()
+        if let askedAt, Date().timeIntervalSince(askedAt) < 3600 { return }
+        ask(then: nil)
+    }
+
+    /// `then` gets whether GitHub answered.
+    func ask(then done: ((Bool) -> Void)?) {
+        askedAt = Date()
         var request = URLRequest(url: releasesAPI)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("rex-roar", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
-            guard (response as? HTTPURLResponse)?.statusCode == 200, let data, let version = latestRelease(data) else { return }
-            DispatchQueue.main.async { self?.latest = version }
+            let version = (response as? HTTPURLResponse)?.statusCode == 200 ? data.flatMap(latestRelease) : nil
+            DispatchQueue.main.async {
+                if let version {
+                    self?.latest = version
+                    self?.checkedAt = Date()
+                }
+                done?(version != nil)
+            }
         }.resume()
+    }
+
+    /// Settings → Check for Updates.
+    func checkNowItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Check for Updates", action: #selector(checkNow), keyEquivalent: "")
+        item.target = self
+        item.toolTip = "Rex Roar also checks GitHub once a day."
+        return item
+    }
+
+    @objc func checkNow() {
+        ask { [weak self] answered in
+            guard let self else { return }
+            let alert = NSAlert()
+            if !answered {
+                alert.messageText = "Couldn't reach GitHub"
+                alert.informativeText = "Check your connection and try again."
+            } else if let version = self.available {
+                alert.messageText = "Rex Roar \(version) is available"
+                alert.informativeText = "Pick it from the Rex Roar menu."
+            } else {
+                alert.messageText = "Rex Roar is up to date"
+                alert.informativeText = "\(self.running ?? "This") is the newest version."
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
     }
 
     /// The menu items: an update, if there is one, and Reload Rex Config after an update.
@@ -89,9 +144,19 @@ final class Updater: NSObject {
         NSWorkspace.shared.open(releasePage(version))
     }
 
+    /// The item stays until the reload works.
     @objc func reloadRex() {
-        reloadPending = false
-        DispatchQueue.global().async { rex(["config", "reload"]) }
+        DispatchQueue.global().async {
+            let reloaded = rex(["config", "reload"]) != nil
+            DispatchQueue.main.async {
+                guard !reloaded else { return self.reloadPending = false }
+                let alert = NSAlert()
+                alert.messageText = "Couldn't reload Rex's config"
+                alert.informativeText = "Is Rex running? Try again, or run `rex config reload`."
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
     }
 
     @objc func update() {
@@ -138,7 +203,7 @@ final class Updater: NSObject {
             }
             try swapApp(at: app, with: new)
         } catch {
-            try? restorePlugin(at: plugin, head: old)
+            do { try restorePlugin(at: plugin, head: old) } catch { throw UpdateError.pluginNotRestored(old) }
             throw error
         }
     }
@@ -179,7 +244,14 @@ final class Updater: NSObject {
         }
         let alert = NSAlert()
         alert.messageText = "Couldn't update to \(version)"
-        alert.informativeText = reason + " Nothing was changed."
+        if case let UpdateError.pluginNotRestored(head) = error {
+            let folder: String
+            if case let .script(plugin) = kind { folder = plugin.path } else { folder = "the plugin folder" }
+            alert.informativeText = "The app wasn't changed, but the plugin couldn't be put back. "
+                + "Run `git -C \"\(folder)\" checkout \(head)` to undo it."
+        } else {
+            alert.informativeText = reason + " Nothing was changed."
+        }
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Open Release Page")
         NSApp.activate(ignoringOtherApps: true)

@@ -38,8 +38,10 @@ local function view_of(rex, session_id)
   end
   local focused
   for _, w in ipairs(view.windows or {}) do
-    tabs[w.window_id] = w.label
-    if w.window_id == view.active_window_id then
+    if w.window_id ~= nil then
+      tabs[w.window_id] = w.label
+    end
+    if w.window_id ~= nil and w.window_id == view.active_window_id then
       focused = w.focused_block_id
     end
   end
@@ -103,17 +105,22 @@ function M.snapshot(rex)
 end
 
 -- One line per row for people: state, session, pane, app, message. A missing field is "-".
+-- One field: control characters (tabs, newlines, escapes) become spaces, so a message
+-- can't break the columns or send the terminal escape sequences.
+local function field(text)
+  return (tostring(text):gsub("%c", " "):gsub("  +", " "):match("^ ?(.-) ?$"))
+end
+
 function M.lines(rows)
   local out = {}
   for _, r in ipairs(rows) do
-    local msg = r.msg and (" " .. r.msg:gsub("%s+", " ")) or ""
-    out[#out + 1] = ("%s %s %s %s%s\n"):format(
-      r.state,
-      r.session or "-",
-      r.label or "-",
-      r.app or "-",
-      msg
-    )
+    out[#out + 1] = table.concat({
+      field(r.state),
+      field(r.session or "-"),
+      field(r.label or "-"),
+      field(r.app or "-"),
+      field(r.msg or ""),
+    }, "\t") .. "\n"
   end
   return table.concat(out)
 end

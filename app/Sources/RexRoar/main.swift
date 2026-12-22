@@ -599,10 +599,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 entry.target = self
                 entry.representedObject = row.block_id
                 // Waiting more than half an hour, blocked and already looked at, or a quiet
-                // pane: dimmed, so the fresh ones stand out.
-                let hushed = RexRoarCore.quiet(row, patterns: panes)
-                if hushed { entry.title += " · quiet" }
-                if hushed || isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
+                // pane that doesn't count: dimmed, so the fresh ones stand out. A quiet
+                // blocked pane still counts, so it isn't dimmed.
+                if RexRoarCore.quiet(row, patterns: panes) { entry.title += " · quiet" }
+                if RexRoarCore.hushed(row, panes) || isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
                     entry.attributedTitle = NSAttributedString(
                         string: entry.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor])
                 }

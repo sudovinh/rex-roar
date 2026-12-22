@@ -23,6 +23,6 @@ public func quiet(_ row: Row, patterns: [String]) -> Bool {
 
 /// A quiet pane that finished or failed: it neither counts nor is jumped to. A blocked
 /// one still counts, since it holds up the work that started it.
-func hushed(_ row: Row, _ patterns: [String]) -> Bool {
+public func hushed(_ row: Row, _ patterns: [String]) -> Bool {
     row.state != "blocked" && quiet(row, patterns: patterns)
 }

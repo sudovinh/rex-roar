@@ -93,40 +93,52 @@ public enum UpdateError: Error, Equatable {
     case failed(String)
     case badSignature, wrongVersion, notSignedByUs, notNotarized
     case notRexRoar, localChanges, onBranch, wrongCommit, pluginDidNotLoad
+    /// The update failed and the plugin clone couldn't be put back at this commit.
+    case pluginNotRestored(String)
 }
 
 /// Runs a program with arguments (no shell) and returns what it printed to stdout and
-/// stderr. Throws when it exits non-zero.
+/// stderr. `environment` is added to the app's own. Throws when it exits non-zero, or is
+/// stopped after `timeout` seconds.
 @discardableResult
-public func run(_ tool: URL, _ args: [String]) throws -> String {
+public func run(_ tool: URL, _ args: [String], environment: [String: String] = [:], timeout: TimeInterval = 120) throws -> String {
     let process = Process()
     process.executableURL = tool
     process.arguments = args
+    if !environment.isEmpty {
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    }
     let out = Pipe()
     process.standardOutput = out
     process.standardError = out
     process.standardInput = FileHandle.nullDevice
     try process.run()
+    let stop = DispatchWorkItem { if process.isRunning { process.terminate() } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop)
     let data = out.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
+    stop.cancel()
     let text = String(decoding: data, as: UTF8.self)
+    if process.terminationReason == .uncaughtSignal {
+        throw UpdateError.failed("\(tool.lastPathComponent) stopped after \(Int(timeout)) seconds")
+    }
     guard process.terminationStatus == 0 else { throw UpdateError.failed("\(tool.lastPathComponent): \(text)") }
     return text
 }
 
+/// The app has no terminal: git and ssh fail rather than wait for a password or host key.
+public let gitEnvironment = ["GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"]
+
 @discardableResult
 public func runGit(_ args: [String]) throws -> String {
-    try run(URL(fileURLWithPath: "/usr/bin/git"), args)
+    try run(URL(fileURLWithPath: "/usr/bin/git"), args, environment: gitEnvironment)
 }
 
 // MARK: Checking the download
 
-public let teamID = "3EG86HNY22"
-public let bundleID = "com.sudovinh.rex-roar"
-
-/// A Developer ID Application certificate issued by Apple to our team, for our bundle ID.
-/// install.sh checks the same requirement.
-public let releaseRequirement = #"anchor apple generic and identifier "\#(bundleID)" and certificate leaf[subject.OU] = "\#(teamID)" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]"#
+/// A Developer ID Application certificate issued by Apple to team 3EG86HNY22, for bundle
+/// ID com.sudovinh.rex-roar. install.sh checks the same one; spec/install_test.sh compares.
+public let releaseRequirement = #"anchor apple generic and identifier "com.sudovinh.rex-roar" and certificate leaf[subject.OU] = "3EG86HNY22" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]"#
 
 let codesign = URL(fileURLWithPath: "/usr/bin/codesign")
 

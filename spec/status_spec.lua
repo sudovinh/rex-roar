@@ -150,24 +150,49 @@ describe("status.snapshot", function()
 end)
 
 describe("status.lines", function()
-  it("prints one line per agent: state, session, pane, app, message", function()
+  it("prints one tab-separated line per agent: state, session, pane, app, message", function()
     local rows = {
-      { state = "blocked", session = "work", label = "shell", app = "claude-code", msg = "rm?" },
+      { state = "blocked", session = "my work", label = "shell", app = "claude-code", msg = "rm?" },
       { state = "done", session = "home", label = "logs", app = "pi" },
       { state = "working", session = "home" },
     }
     assert.same(
-      "blocked work shell claude-code rm?\ndone home logs pi\nworking home - -\n",
+      "blocked\tmy work\tshell\tclaude-code\trm?\ndone\thome\tlogs\tpi\t\nworking\thome\t-\t-\t\n",
       status.lines(rows)
     )
   end)
 
-  it("keeps a message on one line", function()
-    local rows = { { state = "done", session = "s", label = "p", app = "a", msg = "a\nb" } }
-    assert.same("done s p a a b\n", status.lines(rows))
+  it("keeps each field on one line, without tabs or control characters", function()
+    local rows = {
+      { state = "done", session = "s\tt", label = "p", app = "a", msg = "a\nb\27]52;c;x\7" },
+    }
+    assert.same("done\ts t\tp\ta\ta b ]52;c;x\n", status.lines(rows))
   end)
 
   it("prints nothing when there are no agents", function()
     assert.same("", status.lines({}))
+  end)
+end)
+
+describe("status.snapshot with a window that has no id", function()
+  it("still reads the rows", function()
+    local rex = helper.fake_rex({
+      {
+        id = "s1",
+        label = "work",
+        blocks = { { id = "b1", tab = "main", records = { { state = "done" } } } },
+      },
+    })
+    local call = rex.call
+    rex.call = function(method, args)
+      local out = call(method, args)
+      if method == "session.view" then
+        table.insert(out.windows, 1, { label = "odd" })
+      end
+      return out
+    end
+    local rows = status.snapshot(rex)
+    assert.same(1, #rows)
+    assert.same("main", rows[1].tab)
   end)
 end)
