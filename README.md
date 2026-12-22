@@ -46,6 +46,11 @@ curl -fsSL https://raw.githubusercontent.com/sudovinh/rex-roar/main/install.sh |
 This clones the plugin beside your Rex `init.lua`, adds a marked setup block, builds the
 app into `~/Applications` and opens it. Run it again to update.
 
+The app checks GitHub for a new release once a day and offers **Update to X.Y.Z…** in its
+menu. For an `install.sh` install, that downloads the signed release, checks its
+signature, moves the plugin to the release and restarts the app. Then click **Reload Rex
+Config** to load the new plugin. A Nix install or a local build only links the release.
+
 The first launch offers to turn on banners. To remove everything:
 
 ```sh
