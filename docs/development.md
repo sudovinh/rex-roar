@@ -73,7 +73,28 @@ A label on the pull request picks the size of the release:
 | `skip-release` | Docs, tests or CI only | no tag |
 
 A push straight to `main` counts as a patch. The workflow pushes a `Release X.Y.Z` commit
-to `main`, so a branch rule that blocks pushes has to let GitHub Actions through.
+and tag, then a `Flake: app X.Y.Z` commit, to `main`. It does that over SSH with a deploy
+key, not the workflow's token, so see [Deploy key](#deploy-key).
+
+### Deploy key
+
+`main` needs a pull request and passing `app`, `check` and `nix` checks. A personal
+repo's ruleset can't let GitHub Actions bypass that, but it can let a deploy key through.
+So the Release workflow pushes with one.
+
+- The private key is the `RELEASE_DEPLOY_KEY` secret in the `release` environment. The
+  public half is a deploy key with write access. The ruleset's bypass actor is "deploy
+  keys", which lets every write deploy key through, so keep this the only one.
+- `scripts/deploy-key.sh` writes it to a 600 file in the runner's temp folder only for
+  the step that pushes, and removes it after. It never prints it. Checkouts keep no token.
+- GitHub's host key is pinned in that script, from `gh api meta`. If GitHub rotates it,
+  the push fails with a host key error: update `HOST_KEY` there.
+- These pushes start CI, and so the Release workflow. A run on a commit by
+  `github-actions[bot]` makes no release.
+- To rotate it: make a new ed25519 key with no passphrase, add it as a deploy key with
+  write access, and set it as the secret. Then delete the old deploy key and the local
+  key file. The ruleset needs no change. Rotate it if it leaks or anyone who could read
+  the secret leaves.
 
 ### Signing
 
