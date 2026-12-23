@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     var retryDelays: [String: Double] = [:]
     /// Times each turn, so a quick finish can stay quiet.
     var clock = TurnClock()
+    /// Notices when a team's helpers have all stopped.
+    var teamWatch = TeamWatch()
+    /// The teams in `reported`.
+    var crews: [Team] = []
     /// Every session's name on this Mac's server, agents or not, from the feed.
     var localSessions: [String]?
     /// Terminals with a banner up. Their banner goes when they start working again.
@@ -207,7 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard let rexURL = findRex(), let script else { return retryFeed(host) }
         let process = Process()
         process.executableURL = rexURL
-        process.arguments = ["--autostart=false"] + (host.isEmpty ? [] : ["-S", host]) + ["do", script, "--all"]
+        // The feed finds each helper pane's lead from the Quiet Panes patterns.
+        let args = (try? JSONSerialization.data(withJSONObject: ["helpers": quietPanes])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        process.arguments = ["--autostart=false"] + (host.isEmpty ? [] : ["-S", host]) + ["do", script, "--all", "--args", args]
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
@@ -288,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         reported = new
         let now = Date()
         let lengths = clock.observe(new, now: now)
+        crews = teams(new)
         // Working again: its last banner is out of date.
         let busy = new.filter { $0.state == "working" && bannered.contains($0.block_id) }.map(\.block_id)
         if !busy.isEmpty {
@@ -301,6 +308,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if !watching.isEmpty {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: watching.map(\.block_id))
         }
+        // A lead that reports nothing is only in its team, so look for it there too.
+        let leadsInFront = Set(watched(crews.map(\.lead), session: onScreen).map(\.key))
+        let finished = awake(
+            teamWatch.observe(crews, looking: looking.union(leadsInFront), quiet: quietPanes), snoozes: snoozes, now: now)
         let kept = pruned(seen, rows: new).union(looking)
         if kept != seen { seen = kept }
         // A snooze that ran out is news, even in a feed's first list after a reconnect.
@@ -311,12 +322,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         rows = awake(shown, snoozes: snoozes, now: now)
         snoozed = asleep(shown, snoozes: snoozes, now: now)
         scheduleWake()
-        render(old: old, quiet: quiet, lengths: lengths, woke: woke)
+        render(old: old, quiet: quiet, lengths: lengths, woke: woke, finished: finished)
     }
 
     // MARK: Drawing
 
-    func render(old: [Row], quiet: Set<String> = [""], lengths: [String: TimeInterval] = [:], woke: Set<String> = []) {
+    func render(
+        old: [Row], quiet: Set<String> = [""], lengths: [String: TimeInterval] = [:], woke: Set<String> = [], finished: [Row] = []
+    ) {
         guard let button = item.button else { return }
         let now = summarize(rows, seen: seen, quiet: quietPanes)
         mood = now.mood
@@ -333,8 +346,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 woke.contains(snoozeKey($0)) && quiet.contains($0.host ?? "") && !looking.contains($0.key)
                     && !RexRoarCore.quiet($0, patterns: panes)
             }
-        if alertsOn, !muted, let name = sounds.pick(fresh, important: importantSessions) { NSSound(named: name)?.play() }
-        if alertsOn, banners { fresh.forEach { notify($0, lasted: lengths[$0.block_id]) } }
+        // A team whose helpers have all stopped gets one banner, as its lead finishing,
+        // unless the lead's own news already says so.
+        let finished = finished.filter { lead in !fresh.contains { $0.paneKey == lead.paneKey } }
+        if alertsOn, !muted, let name = sounds.pick(fresh + finished, important: importantSessions) { NSSound(named: name)?.play() }
+        if alertsOn, banners { (fresh + finished).forEach { notify($0, lasted: lengths[$0.block_id]) } }
         if frames == nil {
             let timer = Timer(timeInterval: 1 / Critter.fps, repeats: true) { [weak self] _ in self?.step() }
             // Common mode keeps it running while the menu is open.
@@ -414,7 +430,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let content = UNMutableNotificationContent()
         let who = [row.host, row.session, row.app].compactMap { $0 }.joined(separator: " · ")
         content.title = row.state == "done" ? "\(who) finished" : row.state == "error" ? "\(who) failed" : "\(who) needs you"
-        content.body = row.msg ?? ""
+        // A lead's banner says how its helpers did.
+        let crew = crews.first { $0.key == row.paneKey }
+        content.body = [row.msg, crew?.summary].compactMap { $0 }.joined(separator: "\n")
         if let lasted, row.state == "done" {
             content.subtitle = "after \(Duration.seconds(lasted).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))"
         }
@@ -435,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let action = response.actionIdentifier
         await MainActor.run {
             // Still listed, even if marked seen or snoozed since.
-            guard let row = self.reported.first(where: { $0.block_id == block }) else { return }
+            guard let row = lookup(block, in: self.reported, self.crews) else { return }
             switch action {
             // Only what the banner was about: an agent that has moved on isn't snoozed.
             case "snooze": if row.state == state { self.snooze(row, until: Date() + 3600) }
@@ -579,52 +597,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 action: #selector(resumeAlerts), keyEquivalent: "")
             paused.target = self
         }
-        let groups: [(String, (Row) -> Bool)] = [
-            ("Needs You", { $0.needsYou }),
-            ("Finished", { $0.state == "done" }),
-            ("Working", { $0.state == "working" }),
+        let groups: [(String, (String) -> Bool)] = [
+            ("Needs You", needsYou),
+            ("Finished", { $0 == "done" }),
+            ("Working", { $0 == "working" }),
         ]
         var number = 0
         let panes = quietPanes
+        // A lead seen or snoozed out of `rows` still heads its team as itself.
+        let found = teams(rows, leads: reported)
+        let team = Dictionary(uniqueKeysWithValues: found.map { ($0.key, $0) })
+        func teamOf(_ row: Row) -> Team? { team[row.paneKey] }
+        // One agent, then its helpers indented under it.
+        func add(_ row: Row, depth: Int) {
+            number += 1
+            // 1 to 9 pick an agent while the menu is open.
+            let key = number <= 9 ? "\(number)" : ""
+            let entry = NSMenuItem(title: self.title(row), action: #selector(jump(_:)), keyEquivalent: key)
+            entry.keyEquivalentModifierMask = []
+            entry.target = self
+            entry.representedObject = row.block_id
+            entry.indentationLevel = depth
+            let crew = teamOf(row)
+            if let crew { entry.title += " · \(crew.summary)" }
+            // Waiting more than half an hour, blocked and already looked at, or a quiet
+            // pane that doesn't count: dimmed, so the fresh ones stand out. A quiet
+            // blocked pane still counts, so it isn't dimmed.
+            if RexRoarCore.quiet(row, patterns: panes) { entry.title += " · quiet" }
+            if RexRoarCore.hushed(row, panes) || isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
+                entry.attributedTitle = NSAttributedString(
+                    string: entry.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor])
+            }
+            // Under it: how long, where, and how full its context is. A lead that reports
+            // nothing has none of that.
+            if detailed, row.state != "idle" {
+                let line = details(row, now: now, home: FileManager.default.homeDirectoryForCurrentUser, named: row.title?.isEmpty == false)
+                // Before macOS 14.4 a menu item has no second line, so it goes in the tooltip.
+                if #available(macOS 14.4, *) { entry.subtitle = line }
+                entry.toolTip = [line, row.msg].compactMap { $0 }.joined(separator: "\n")
+            }
+            menu.addItem(entry)
+            // Holding Option turns the line into Snooze 1 Hour.
+            if row.state != "working", row.state != "idle" {
+                let alt = NSMenuItem(title: "Snooze 1 Hour: \(entry.title)", action: #selector(snoozeFromMenu), keyEquivalent: key)
+                alt.target = self
+                alt.representedObject = row.block_id
+                alt.tag = 1
+                alt.isAlternate = true
+                alt.keyEquivalentModifierMask = .option
+                alt.indentationLevel = depth
+                menu.addItem(alt)
+            }
+            guard let crew else { return }
+            for helper in crew.helpers { add(helper, depth: depth + 1) }
+            // A task runs in the lead's pane, so clicking it goes there.
+            for task in row.tasks ?? [] {
+                let word = task.state == "error" ? "failed" : task.state
+                let text = ["↳ \(task.title ?? task.id)", word, task.msg].compactMap { $0 }.joined(separator: " · ")
+                let line = NSMenuItem(title: text.count > 80 ? text.prefix(79) + "…" : text, action: #selector(jump(_:)), keyEquivalent: "")
+                line.target = self
+                line.representedObject = row.block_id
+                line.indentationLevel = depth + 1
+                menu.addItem(line)
+            }
+        }
+        // Helpers go under their lead, and a lead that reports nothing still heads its team.
+        let top = heads(rows, found)
         for (title, belongs) in groups {
-            let group = rows.filter(belongs)
+            let group = top.filter { belongs(teamOf($0)?.state ?? $0.state) }
             guard !group.isEmpty else { continue }
             menu.addItem(.sectionHeader(title: title))
-            for row in group {
-                number += 1
-                // 1 to 9 pick an agent while the menu is open.
-                let key = number <= 9 ? "\(number)" : ""
-                let entry = NSMenuItem(title: self.title(row), action: #selector(jump(_:)), keyEquivalent: key)
-                entry.keyEquivalentModifierMask = []
-                entry.target = self
-                entry.representedObject = row.block_id
-                // Waiting more than half an hour, blocked and already looked at, or a quiet
-                // pane that doesn't count: dimmed, so the fresh ones stand out. A quiet
-                // blocked pane still counts, so it isn't dimmed.
-                if RexRoarCore.quiet(row, patterns: panes) { entry.title += " · quiet" }
-                if RexRoarCore.hushed(row, panes) || isStale(row, now: now, after: 1800) || (row.state != "working" && seen.contains(row.key)) {
-                    entry.attributedTitle = NSAttributedString(
-                        string: entry.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor])
-                }
-                // Under it: how long, where, and how full its context is.
-                if detailed {
-                    let line = details(row, now: now, home: FileManager.default.homeDirectoryForCurrentUser, named: row.title?.isEmpty == false)
-                    // Before macOS 14.4 a menu item has no second line, so it goes in the tooltip.
-                    if #available(macOS 14.4, *) { entry.subtitle = line }
-                    entry.toolTip = [line, row.msg].compactMap { $0 }.joined(separator: "\n")
-                }
-                menu.addItem(entry)
-                // Holding Option turns the line into Snooze 1 Hour.
-                if row.state != "working" {
-                    let alt = NSMenuItem(title: "Snooze 1 Hour: \(entry.title)", action: #selector(snoozeFromMenu), keyEquivalent: key)
-                    alt.target = self
-                    alt.representedObject = row.block_id
-                    alt.tag = 1
-                    alt.isAlternate = true
-                    alt.keyEquivalentModifierMask = .option
-                    menu.addItem(alt)
-                }
-            }
+            for row in group { add(row, depth: 0) }
         }
         if !snoozed.isEmpty {
             menu.addItem(.sectionHeader(title: "Snoozed"))
@@ -848,7 +891,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc func jump(_ sender: NSMenuItem) {
-        guard let row = rows.first(where: { $0.block_id == sender.representedObject as? String }) else { return }
+        guard let row = lookup(sender.representedObject as? String, in: rows, teams(rows)) else { return }
         jump(to: row)
     }
 

@@ -101,9 +101,8 @@ public func isStale(_ row: Row, now: Date, after: TimeInterval) -> Bool {
 /// Rows from each server, keyed by host label ("" for this Mac), in one list sorted the
 /// way the feed sorts: what needs you, then what is ready, then what is busy.
 public func mergeRows(_ bySource: [String: [Row]]) -> [Row] {
-    let rank = ["blocked": 1, "error": 1, "done": 2, "working": 3]
-    return bySource.sorted { $0.key < $1.key }.flatMap(\.value).enumerated().sorted { a, b in
-        let ra = rank[a.element.state] ?? 4, rb = rank[b.element.state] ?? 4
+    bySource.sorted { $0.key < $1.key }.flatMap(\.value).enumerated().sorted { a, b in
+        let ra = rank(a.element.state), rb = rank(b.element.state)
         return ra != rb ? ra < rb : a.offset < b.offset
     }.map(\.element)
 }

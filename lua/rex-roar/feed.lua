@@ -7,7 +7,7 @@ local status = dofile(dir .. "/status.lua")
 -- printed again.
 local last
 local function emit()
-  local rows, sessions = status.snapshot(rex)
+  local rows, sessions = status.snapshot(rex, rex.args and rex.args.helpers)
   local line = rex.json.encode({ rows = rows, sessions = sessions })
   if line == last then
     return

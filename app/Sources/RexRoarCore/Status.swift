@@ -25,8 +25,15 @@ public struct Row: Decodable, Equatable {
     public var tab: String?
     /// The Rex host it runs on, by label. Nil for this Mac. Set by the app, not the feed.
     public var host: String?
+    /// Its agent's own subagents and background tasks, from child status records.
+    public var tasks: [Subtask]?
+    /// For a helper pane, the pane that most likely started it.
+    public var lead: Lead?
 
-    public var needsYou: Bool { state == "blocked" || state == "error" }
+    public var needsYou: Bool { RexRoarCore.needsYou(state) }
+
+    /// Names the terminal across hosts: block ids are only unique on one server.
+    public var paneKey: String { "\(host ?? "")|\(block_id)" }
 
     /// Names this one report. A later report from the same terminal gets a new key.
     public var key: String { "\(block_id)|\(state)|\(updated_at ?? "")" }
@@ -35,7 +42,7 @@ public struct Row: Decodable, Equatable {
 extension Row {
     enum CodingKeys: String, CodingKey {
         case session_id, session, block_id, window_id, label, state, kind, app, msg, updated_at
-        case cwd, title, pid, progress, context, focused, tab
+        case cwd, title, pid, progress, context, focused, tab, tasks, lead
     }
 
     /// Only the ids and the state are needed. Any other field that is missing or has the
@@ -49,9 +56,14 @@ extension Row {
             label: extra(.label), state: try box.decode(String.self, forKey: .state), kind: extra(.kind),
             app: extra(.app), msg: extra(.msg), updated_at: extra(.updated_at), cwd: extra(.cwd),
             title: extra(.title), pid: extra(.pid), progress: extra(.progress), context: extra(.context),
-            focused: extra(.focused), tab: extra(.tab))
+            focused: extra(.focused), tab: extra(.tab), tasks: extra(.tasks), lead: extra(.lead))
     }
 }
+
+public func needsYou(_ state: String) -> Bool { state == "blocked" || state == "error" }
+
+/// Lower sorts first: what needs you, then what is ready, then what is busy, then the rest.
+public func rank(_ state: String) -> Int { ["blocked": 1, "error": 1, "done": 2, "working": 3][state] ?? 4 }
 
 /// The rows you are looking at: the focused pane of `session`, the one Rex shows in front.
 /// Rex's window shows this Mac's server, so remote rows never count. No session, or two

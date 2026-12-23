@@ -5,13 +5,15 @@
 #   roar-status blocked --kind permission "Wants to run rm -rf build"
 #   roar-status done "Tests pass"
 #   roar-status context "62%"
+#   roar-status working --id task/tests
 # States: idle, working, blocked, done, error, clear. Kinds: permission, question, auth.
 # `context` reports how full the agent's context window is, as any short text.
+# `--id` reports a child record, such as a subagent running inside the agent.
 # Writes the Program Status escape sequence (OSC 7501) to the terminal the agent runs in.
 set -eu
 
 usage() {
-  echo "usage: roar-status STATE [--kind KIND] [--app NAME] [MESSAGE]" >&2
+  echo "usage: roar-status STATE [--kind KIND] [--app NAME] [--id ID] [MESSAGE]" >&2
   echo "       roar-status context TEXT" >&2
   exit 2
 }
@@ -25,6 +27,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --kind) [ $# -ge 2 ] || usage; KIND=$2; shift 2 ;;
     --app) [ $# -ge 2 ] || usage; APP=$2; shift 2 ;;
+    --id) [ $# -ge 2 ] || usage; ID=$2; shift 2 ;;
     -h | --help) usage ;;
     *)
       if [ -z "$STATE" ]; then STATE=$1; else MSG=${MSG:+$MSG }$1; fi
@@ -32,6 +35,13 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+# Rex ignores a report whose id has other characters, so refuse it here instead. The
+# context record is `roar-status context`'s.
+case $ID in
+  "") ;;
+  context | */ | /* | *//* | *[!A-Za-z0-9_.+/-]*) usage ;;
+esac
 
 # Context size goes in a child record, so it sits beside the agent's status.
 if [ "$STATE" = context ]; then
