@@ -26,12 +26,20 @@ public struct Team: Equatable {
     public var helpers: [Row]
 
     public var key: String { lead.paneKey }
-    private var states: [String] { helpers.map(\.state) + (lead.tasks ?? []).map(\.state) }
+    /// Each helper pane and task, by a key unique in the team, with its state.
+    var members: [(key: String, state: String)] {
+        helpers.map { ($0.paneKey, $0.state) } + (lead.tasks ?? []).map { ("\(key)#\($0.id)", $0.state) }
+    }
+    private var states: [String] { members.map(\.state) }
     /// Helpers still going: working or blocked.
-    public var active: Int { states.filter { $0 == "working" || $0 == "blocked" }.count }
+    public var active: Int { states.filter(going).count }
 
-    /// The team's most urgent state, the lead's included.
-    public var state: String { (states + [lead.state]).min { rank($0) < rank($1) } ?? lead.state }
+    /// The team's most urgent state, the lead's included. Helpers hushed by `patterns` don't
+    /// count, as they don't for the badge.
+    public func state(hushing patterns: [String] = []) -> String {
+        let counted = helpers.filter { !hushed($0, patterns) }.map(\.state) + (lead.tasks ?? []).map(\.state)
+        return (counted + [lead.state]).min { rank($0) < rank($1) } ?? lead.state
+    }
 
     /// Such as `3 helpers: 1 blocked, 2 working`.
     public var summary: String {
@@ -91,9 +99,11 @@ public func announced(_ row: Row, as state: String?) -> Row? {
     return row.state == state ? row : nil
 }
 
+private func going(_ state: String) -> Bool { state == "working" || state == "blocked" }
+
 /// Notices when a team's helpers have all stopped, to tell you once for the whole team.
 public struct TeamWatch {
-    private var active: [String: Int] = [:]
+    private var active: [String: Set<String>] = [:]
     private var started: [String: Date] = [:]
     /// How long each team just announced ran, by its lead's `block_id`, from when its first
     /// helper was seen going: for this list only, like `TurnClock`'s lengths.
@@ -102,7 +112,8 @@ public struct TeamWatch {
     public init() {}
 
     /// The leads to announce as finished: their teams, helpers' helpers included, have none
-    /// working or blocked now, and had one in the last list. A team first seen finished, as
+    /// working or blocked now, and had one in the last list that is still there: a helper
+    /// closed or moved to another lead didn't finish. A team first seen finished, as
     /// in a feed's first list, is not news. Only an idle or finished lead is announced: a
     /// working one will finish itself, and a blocked one still needs you. Nor is a helper
     /// leading helpers of its own, whose lead hears of it, nor a lead in a `quiet` pane, or
@@ -112,17 +123,21 @@ public struct TeamWatch {
     ) -> [Row] {
         let byKey = Dictionary(uniqueKeysWithValues: teams.map { ($0.key, $0) })
         // Helpers are strictly less indented than their lead, so this can't loop.
-        func going(_ team: Team) -> Int {
-            team.active + team.helpers.compactMap { byKey[$0.paneKey] }.map(going).reduce(0, +)
+        func members(_ team: Team) -> [(key: String, state: String)] {
+            team.members + team.helpers.compactMap { byKey[$0.paneKey] }.flatMap(members)
         }
-        let now = Dictionary(uniqueKeysWithValues: teams.map { ($0.key, going($0)) })
-        let finished = teams.filter { now[$0.key] == 0 && (active[$0.key] ?? 0) > 0 }
+        let all = Dictionary(uniqueKeysWithValues: teams.map { ($0.key, members($0)) })
+        let now = all.mapValues { Set($0.filter { going($0.state) }.map(\.key)) }
+        let finished = teams.filter { team in
+            let was = active[team.key] ?? []
+            return now[team.key]?.isEmpty == true && !was.isDisjoint(with: all[team.key]?.map(\.key) ?? [])
+        }
         active = now
         lengths = Dictionary(
             finished.compactMap { team in started[team.key].map { (team.lead.block_id, date.timeIntervalSince($0)) } },
             uniquingKeysWith: { first, _ in first })
-        started = started.filter { (now[$0.key] ?? 0) > 0 }
-        for (key, n) in now where n > 0 && started[key] == nil { started[key] = date }
+        started = started.filter { now[$0.key]?.isEmpty == false }
+        for (key, going) in now where !going.isEmpty && started[key] == nil { started[key] = date }
         return finished.filter {
             ["idle", "done"].contains($0.lead.state) && $0.lead.lead == nil && !quiet($0.lead, patterns: patterns) && !looking.contains($0.lead.key)
         }.map {

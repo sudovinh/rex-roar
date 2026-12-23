@@ -11,7 +11,7 @@ final class TeamsTests: XCTestCase {
         XCTAssertEqual(found[0].helpers.map(\.block_id), ["h1", "h2"])
         XCTAssertEqual(found[0].lead.state, "working", "the lead's own row")
         XCTAssertEqual(found[0].summary, "2 helpers: 1 blocked, 1 working")
-        XCTAssertEqual(found[0].state, "blocked", "the most urgent of the team")
+        XCTAssertEqual(found[0].state(), "blocked", "the most urgent of the team")
     }
 
     func testALeadWithNoStatusStillHeadsItsTeam() {
@@ -61,6 +61,27 @@ final class TeamsTests: XCTestCase {
         }
         XCTAssertEqual(tell(60).count, 0, "a short team run isn't worth a banner")
         XCTAssertEqual(tell(10).count, 1)
+    }
+
+    func testAHelperClosedWhileWorkingIsNotAFinish() {
+        var watch = TeamWatch()
+        _ = watch.observe(teams([row("h1", "working", lead: "L"), row("h2", "done", lead: "L")]))
+        XCTAssertEqual(watch.observe(teams([row("h2", "done", lead: "L")])).count, 0)
+    }
+
+    func testAHelperMovedToAnotherLeadIsNotAFinish() {
+        var watch = TeamWatch()
+        _ = watch.observe(teams([row("h1", "working", lead: "L"), row("h2", "done", lead: "L")]))
+        XCTAssertEqual(watch.observe(teams([row("h1", "working", lead: "M"), row("h2", "done", lead: "L")])).count, 0)
+    }
+
+    func testAQuietHelperThatFailedDoesNotMoveItsLead() {
+        var failed = row("h1", "error", lead: "L")
+        failed.label = "↳ tests"
+        let team = teams([failed, row("h2", "done", lead: "L")])[0]
+        XCTAssertEqual(team.state(), "error")
+        XCTAssertEqual(team.state(hushing: ["↳"]), "done", "it doesn't count, so it doesn't move the lead")
+        XCTAssertEqual(team.summary, "2 helpers: 1 failed, 1 done", "the summary still says so")
     }
 
     func testAHelperClosedAfterItFinishedDoesNotHoldTheTeam() {

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Prints the status of every agent in Rex once, most urgent first:
 #   roar-list            one line each: state session pane app message
-#   roar-list --json     one JSON line, the same as the menu bar app reads
+#   roar-list --json     one JSON line, the same as the menu bar app reads, with helpers
+#                        found by the default `↳` mark, not your Quiet Panes
 #   roar-list -S HOST    a remote Rex server
 set -eu
 

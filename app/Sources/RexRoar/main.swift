@@ -296,8 +296,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let now = Date()
         let lengths = clock.observe(new, now: now)
         crews = teams(new)
-        // Working again: its last banner is out of date.
-        let busy = new.filter { $0.state == "working" && bannered.contains($0.block_id) }.map(\.block_id)
+        // Working again, or the team of a lead that reports nothing going again: its last
+        // banner is out of date.
+        let busy = (new.filter { $0.state == "working" } + crews.filter { $0.active > 0 && $0.lead.state == "idle" }.map(\.lead))
+            .map(\.block_id).filter { bannered.contains($0) }
         if !busy.isEmpty {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: busy)
             bannered.subtract(busy)
@@ -310,7 +312,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: watching.map(\.block_id))
         }
         // A lead that reports nothing is only in its team, so look for it there too.
-        let leadsInFront = Set(watched(crews.map(\.lead), session: onScreen).map(\.key))
+        let leadsWatched = watched(crews.map(\.lead), session: onScreen)
+        let leadsInFront = Set(leadsWatched.map(\.key))
+        if !leadsWatched.isEmpty {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: leadsWatched.map(\.block_id))
+        }
         let finished = awake(
             teamWatch.observe(crews, looking: looking.union(leadsInFront), quiet: quietPanes, now: now), snoozes: snoozes, now: now)
         let kept = pruned(seen, rows: new).union(looking)
@@ -608,8 +614,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         ]
         var number = 0
         let panes = quietPanes
-        // A lead seen or snoozed out of `rows` still heads its team as itself.
-        let found = teams(rows, leads: reported)
+        // A lead seen out of `rows` still heads its team as itself. A snoozed one is listed
+        // under Snoozed, so its team gets a stand-in.
+        let sleeping = Set(snoozed.map(\.paneKey))
+        let found = teams(rows, leads: reported.filter { !sleeping.contains($0.paneKey) })
         let team = Dictionary(uniqueKeysWithValues: found.map { ($0.key, $0) })
         func teamOf(_ row: Row) -> Team? { team[row.paneKey] }
         // One agent, then its helpers indented under it.
@@ -668,7 +676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Helpers go under their lead, and a lead that reports nothing still heads its team.
         let top = heads(rows, found)
         for (title, belongs) in groups {
-            let group = top.filter { belongs(teamOf($0)?.state ?? $0.state) }
+            let group = top.filter { belongs(teamOf($0)?.state(hushing: panes) ?? $0.state) }
             guard !group.isEmpty else { continue }
             menu.addItem(.sectionHeader(title: title))
             for row in group { add(row, depth: 0) }
