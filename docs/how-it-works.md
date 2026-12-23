@@ -111,7 +111,7 @@ focused pane (`focused`, from `session.view`). Rex doesn't say which session its
 app shows, so the app reads it from the title of Rex's front window, `tab - session`,
 with Accessibility permission, and matches it against every session's name. It checks
 the title once a second while Rex is in front. Nothing is marked without the permission,
-when the Mac is locked or has had no input for a minute, for a remote host's rows (Rex's
+when the Mac is locked, its display is asleep, or it has had no input for ten minutes, for a remote host's rows (Rex's
 window shows this Mac's server), or when two sessions share the name on screen.
 
 ## Snooze

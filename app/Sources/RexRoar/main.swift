@@ -150,7 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let anyInput = CGEventType(rawValue: ~0)!
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        guard present(idle: idle, locked: session?["CGSSessionScreenIsLocked"] as? Bool ?? false) else { return nil }
+        let locked = session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        guard present(idle: idle, locked: locked, asleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0) else { return nil }
         let app = AXUIElementCreateApplication(front.processIdentifier)
         // Asked every second on the main thread: a hung Rex mustn't hang this app.
         AXUIElementSetMessagingTimeout(app, 0.25)

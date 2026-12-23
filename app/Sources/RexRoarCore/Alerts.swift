@@ -30,10 +30,12 @@ public struct TurnClock {
     }
 }
 
-/// Someone is at the Mac: it is unlocked and had input within the last minute. Without
-/// that, a pane on screen isn't being watched.
-public func present(idle: TimeInterval, locked: Bool) -> Bool {
-    !locked && idle < 60
+/// Someone is at the Mac: it is unlocked, its display is awake, and it had input within
+/// ten minutes. Reading a long turn's output means no input for minutes, so the display
+/// going to sleep is the usual sign of being away. Without that, a pane on screen isn't
+/// being watched.
+public func present(idle: TimeInterval, locked: Bool, asleep: Bool) -> Bool {
+    !locked && !asleep && idle < 600
 }
 
 /// The news worth a sound and a banner. Not the first list from a feed in `quietHosts`

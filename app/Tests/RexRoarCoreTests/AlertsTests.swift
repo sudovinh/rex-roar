@@ -41,9 +41,11 @@ final class AlertsTests: XCTestCase {
     }
 
     func testNobodyIsWatchingAnIdleOrLockedMac() {
-        XCTAssertTrue(present(idle: 5, locked: false))
-        XCTAssertFalse(present(idle: 120, locked: false), "walked away")
-        XCTAssertFalse(present(idle: 1, locked: true))
+        XCTAssertTrue(present(idle: 5, locked: false, asleep: false))
+        XCTAssertTrue(present(idle: 300, locked: false, asleep: false), "reading a long turn's output")
+        XCTAssertFalse(present(idle: 900, locked: false, asleep: false), "walked away")
+        XCTAssertFalse(present(idle: 1, locked: false, asleep: true), "display asleep")
+        XCTAssertFalse(present(idle: 1, locked: true, asleep: false))
     }
 
     func testWhatToAlertAbout() {
