@@ -312,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // A lead that reports nothing is only in its team, so look for it there too.
         let leadsInFront = Set(watched(crews.map(\.lead), session: onScreen).map(\.key))
         let finished = awake(
-            teamWatch.observe(crews, looking: looking.union(leadsInFront), quiet: quietPanes), snoozes: snoozes, now: now)
+            teamWatch.observe(crews, looking: looking.union(leadsInFront), quiet: quietPanes, now: now), snoozes: snoozes, now: now)
         let kept = pruned(seen, rows: new).union(looking)
         if kept != seen { seen = kept }
         // A snooze that ran out is news, even in a feed's first list after a reconnect.
@@ -347,11 +347,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 woke.contains(snoozeKey($0)) && quiet.contains($0.host ?? "") && !looking.contains($0.key)
                     && !RexRoarCore.quiet($0, patterns: panes)
             }
-        // A team whose helpers have all stopped gets one banner, as its lead finishing,
-        // unless the lead's own news already says so.
-        let finished = finished.filter { lead in !fresh.contains { $0.paneKey == lead.paneKey } }
+        // A team whose helpers have all stopped gets one banner, as its lead finishing, by
+        // the same rules as a turn, unless the lead has news of its own, told or not.
+        let teamLengths = teamWatch.lengths
+        let finished = alerting(
+            finished, quietHosts: quiet, looking: looking, lengths: teamLengths, minimum: minimumTurn, quietPanes: panes
+        ).filter { lead in !latest.contains { $0.paneKey == lead.paneKey } }
         if alertsOn, !muted, let name = sounds.pick(fresh + finished, important: importantSessions) { NSSound(named: name)?.play() }
-        if alertsOn, banners { (fresh + finished).forEach { notify($0, lasted: lengths[$0.block_id]) } }
+        if alertsOn, banners { (fresh + finished).forEach { notify($0, lasted: teamLengths[$0.block_id] ?? lengths[$0.block_id]) } }
         if frames == nil {
             let timer = Timer(timeInterval: 1 / Critter.fps, repeats: true) { [weak self] _ in self?.step() }
             // Common mode keeps it running while the menu is open.

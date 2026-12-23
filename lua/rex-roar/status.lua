@@ -161,18 +161,28 @@ local function tasks_of(records)
 end
 
 -- The record a row shows. A task that needs you beats a root that doesn't, since a
--- program can work, or sit at its prompt, while a worker waits on you. Otherwise the root,
--- and with no root, a working task before a finished one, so a terminal is done only
--- when all of its tasks are.
+-- program can work, or sit at its prompt, while a worker waits on you, unless the root
+-- reported since. Otherwise the root, and with no root, a working task before a finished
+-- one, so a terminal is done only when all of its tasks are. Ties go to the newest.
 local function shown(records, top)
   local order = { blocked = 1, error = 1, working = 2, done = 3 }
+  local function newer(a, b)
+    return (a.updated_at or "") > (b.updated_at or "")
+  end
   local task
   for _, r in ipairs(records or {}) do
-    if is_task(r) and (not task or order[r.state] < order[task.state]) then
+    if
+      is_task(r)
+      and (
+        not task
+        or order[r.state] < order[task.state]
+        or (order[r.state] == order[task.state] and newer(r, task))
+      )
+    then
       task = r
     end
   end
-  local urgent = task and order[task.state] == 1
+  local urgent = task and order[task.state] == 1 and not (top and newer(top, task))
   if top and M.rank[top.state] and (M.rank[top.state] == 1 or not urgent) then
     return top
   end

@@ -94,6 +94,10 @@ public func announced(_ row: Row, as state: String?) -> Row? {
 /// Notices when a team's helpers have all stopped, to tell you once for the whole team.
 public struct TeamWatch {
     private var active: [String: Int] = [:]
+    private var started: [String: Date] = [:]
+    /// How long each team just announced ran, by its lead's `block_id`, from when its first
+    /// helper was seen going: for this list only, like `TurnClock`'s lengths.
+    public private(set) var lengths: [String: TimeInterval] = [:]
 
     public init() {}
 
@@ -103,7 +107,9 @@ public struct TeamWatch {
     /// working one will finish itself, and a blocked one still needs you. Nor is a helper
     /// leading helpers of its own, whose lead hears of it, nor a lead in a `quiet` pane, or
     /// one whose report is in `looking`.
-    public mutating func observe(_ teams: [Team], looking: Set<String> = [], quiet patterns: [String] = []) -> [Row] {
+    public mutating func observe(
+        _ teams: [Team], looking: Set<String> = [], quiet patterns: [String] = [], now date: Date = Date()
+    ) -> [Row] {
         let byKey = Dictionary(uniqueKeysWithValues: teams.map { ($0.key, $0) })
         // Helpers are strictly less indented than their lead, so this can't loop.
         func going(_ team: Team) -> Int {
@@ -112,6 +118,11 @@ public struct TeamWatch {
         let now = Dictionary(uniqueKeysWithValues: teams.map { ($0.key, going($0)) })
         let finished = teams.filter { now[$0.key] == 0 && (active[$0.key] ?? 0) > 0 }
         active = now
+        lengths = Dictionary(
+            finished.compactMap { team in started[team.key].map { (team.lead.block_id, date.timeIntervalSince($0)) } },
+            uniquingKeysWith: { first, _ in first })
+        started = started.filter { (now[$0.key] ?? 0) > 0 }
+        for (key, n) in now where n > 0 && started[key] == nil { started[key] = date }
         return finished.filter {
             ["idle", "done"].contains($0.lead.state) && $0.lead.lead == nil && !quiet($0.lead, patterns: patterns) && !looking.contains($0.lead.key)
         }.map {

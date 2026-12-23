@@ -199,6 +199,35 @@ describe("status.snapshot tasks", function()
     assert.equal("working", state({ { state = "working" }, { id = "t", state = "done" } }))
   end)
 
+  it("lets a newer report from the agent beat an older task", function()
+    local r = { state = "done", updated_at = "2026-12-22T10:05:00Z" }
+    local function task(at)
+      return { id = "t", state = "error", updated_at = "2026-12-22T10:" .. at .. ":00Z" }
+    end
+    assert.equal("done", state({ r, task("00") }))
+    assert.equal("error", state({ r, task("06") }))
+  end)
+
+  it("shows the newest of tasks in the same state", function()
+    local rows = status.snapshot(helper.fake_rex({
+      {
+        id = "s1",
+        label = "work",
+        blocks = {
+          {
+            id = "b1",
+            records = {
+              { state = "idle" },
+              { id = "a", state = "done", updated_at = "2026-12-22T10:01:00Z", msg = "old" },
+              { id = "b", state = "done", updated_at = "2026-12-22T10:05:00Z", msg = "new" },
+            },
+          },
+        },
+      },
+    }))
+    assert.equal("new", rows[1].msg)
+  end)
+
   it("keeps an idle agent working while any task works", function()
     assert.equal(
       "working",

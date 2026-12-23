@@ -49,6 +49,20 @@ final class TeamsTests: XCTestCase {
         XCTAssertEqual(watch.observe(teams([row("h1", "done", lead: "L"), row("h2", "error", lead: "L")])).count, 0, "once")
     }
 
+    func testATeamsBannerFollowsTheShortTurnRule() {
+        var watch = TeamWatch()
+        let start = Date()
+        _ = watch.observe(teams([row("h1", "working", lead: "L")]), now: start)
+        _ = watch.observe(teams([row("h1", "working", lead: "L")]), now: start + 10)
+        let finished = watch.observe(teams([row("h1", "done", lead: "L")]), now: start + 20)
+        XCTAssertEqual(watch.lengths, ["L": 20], "from when its first helper started")
+        let tell = { (minimum: TimeInterval) in
+            alerting(finished, quietHosts: [], looking: [], lengths: watch.lengths, minimum: minimum)
+        }
+        XCTAssertEqual(tell(60).count, 0, "a short team run isn't worth a banner")
+        XCTAssertEqual(tell(10).count, 1)
+    }
+
     func testAHelperClosedAfterItFinishedDoesNotHoldTheTeam() {
         var watch = TeamWatch()
         _ = watch.observe(teams([row("h1", "done", lead: "L"), row("h2", "working", lead: "L")]))
