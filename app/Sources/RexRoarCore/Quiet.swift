@@ -1,7 +1,7 @@
 import Foundation
 
 /// Characters Rex labels can start with that don't show, such as the zero-width space
-/// some tools put before a subagent's tab name.
+/// some tools put before a subagent's tab name. Keep in step with `INVISIBLE` in status.lua.
 private let invisible: Set<Character> = ["\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}"]
 
 /// A label without its invisible characters and leading spaces.

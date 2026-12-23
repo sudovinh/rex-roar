@@ -129,6 +129,10 @@ claude-code · Needs permission · 3m · ~/code/homelab (main) · 146k context
 A detail the agent doesn't give is left out. An agent waiting more than half an hour is
 dimmed. With the menu open, 1 to 9 go to the first nine agents.
 
+Subagents are listed under the agent that started them, as `3 helpers: 1 blocked, 2
+working`, with one banner when they have all stopped. See
+[Subagents](docs/harnesses.md#subagents) for what gets grouped.
+
 ## Peek and reply
 
 **Peek & Reply** opens a small window with the end of an agent's pane, so you can read its
@@ -174,7 +178,7 @@ morning. The count and sign still change. The rest are under **Settings**.
 | **Sound** | Plays a sound when an agent gets blocked or fails. |
 | **Sounds** | A sound for each event: blocked, failed, finished (none by default) and an important session. |
 | **Important Sessions** | Agents in these sessions play the Important Session sound instead. |
-| **Quiet Panes** | Panes or tabs whose label starts with one of these make no sound or banner, and their finishes and failures don't count. A blocked one still counts. They stay in the menu tagged "quiet", dimmed unless blocked. `↳` by default, for subagent tabs, so after updating, subagent finishes are quiet. Empty turns it off. |
+| **Quiet Panes** | Panes or tabs whose label starts with one of these make no sound or banner, and their finishes and failures don't count. A blocked one still counts. They stay in the menu tagged "quiet", dimmed unless blocked. `↳` by default, for subagent tabs, so after updating, subagent finishes are quiet. They also mark the helpers listed under their agent. Empty turns it off. |
 | **Quiet While You Watch** | No sound or banner for the pane you are looking at in Rex, and it clears from the count. Only while you are at the Mac, and only for this Mac's sessions. On by default, but needs Accessibility permission: until macOS allows it, the item reads "Allow Accessibility…". |
 | **Banners** | Shows a macOS banner when an agent is blocked, fails or finishes. Click it to go to the pane. |
 | **Banners for Finished Turns** | Always, or only after a turn of 30 seconds, 1 minute or 5 minutes. A quick finish makes no sound or banner. |

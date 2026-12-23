@@ -36,8 +36,15 @@ extension AppDelegate {
         alert.window.initialFirstResponder = field
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        quietPanes = field.stringValue.split(separator: ",")
+        let patterns = field.stringValue.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard patterns != quietPanes else { return }
+        quietPanes = patterns
+        // The feeds group helpers by these patterns, so they start again with the new ones.
+        for host in feeds.keys {
+            stopFeed(host)
+            startFeed(host)
+        }
         render(old: rows)
     }
 }

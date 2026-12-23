@@ -43,6 +43,13 @@ foreground process's folder and `title` is the terminal's title. `context`
 is the message of a child record named `context`, if the agent sent one. `focused` is
 true for the focused pane of the session's active tab. Any of the last six can be missing.
 
+`tasks` are the terminal's other child records with a state, such as subagents: `id`,
+`state`, and `title` and `msg` if sent. A blocked or failed task gives the row its state,
+kind, message and time, unless the root needs you too or reported since. So does a task
+when the root is idle, a working one before a finished one, the newest on a tie. `app`
+and `pid` stay the root's. `lead` is set on a helper pane: the lead's `block_id`,
+`window_id`, `label`, `tab`, and `focused` (see [Teams](#teams)).
+
 Rows are sorted: blocked and failed first, then finished, then working.
 
 ## Mood
@@ -56,6 +63,25 @@ or `error` is left out (see [Sound and banners](#sound-and-banners)).
 | done | Any unseen row is `done`. |
 | working | Any row is `working`. |
 | idle | Otherwise. |
+
+## Teams
+
+Rex doesn't record which pane opened another, so `status.lua` guesses each helper's
+lead. A helper is a pane whose label, or its tab's, starts with a **Quiet Panes**
+pattern; the app passes them to the feed. A helper tab's lead is the nearest pane in an
+earlier tab that is less indented. A helper pane's is the nearest such pane in its own
+tab, before it or else after. Invisible characters don't count toward the indent.
+
+A team is a lead with its helper panes and its own `tasks` (`teams` in `RexRoarCore`).
+The menu shows the lead in the section of the team's most urgent state, and its helpers
+indented under it. A lead with no status still heads its team, and clicking it goes to
+its pane. `TeamWatch` notices when no helper is working or blocked any more, after one
+was in the last list and is still there, counting helpers' helpers. One closed or moved
+to another lead didn't finish. That is one banner, as the lead finishing, with the
+team's summary. A lead that is working or blocked gets none, since its own next
+report says it; nor does a helper leading helpers, a quiet or snoozed lead, one you are
+watching, or one with news of its own in the same list. Nor does a team shorter than
+**Banners for Finished Turns**, timed from when a helper was first working or blocked.
 
 ## Details
 
@@ -87,8 +113,9 @@ focused pane (`focused`, from `session.view`). Rex doesn't say which session its
 app shows, so the app reads it from the title of Rex's front window, `tab - session`,
 with Accessibility permission, and matches it against every session's name. It checks
 the title once a second while Rex is in front. Nothing is marked without the permission,
-when the Mac is locked or has had no input for a minute, for a remote host's rows (Rex's
-window shows this Mac's server), or when two sessions share the name on screen.
+when the Mac is locked, its display is asleep, or it has had no input for ten minutes,
+for a remote host's rows (Rex's window shows this Mac's server), or when two sessions
+share the name on screen.
 
 ## Snooze
 

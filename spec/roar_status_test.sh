@@ -27,6 +27,8 @@ expect "message is base64" "state=done:msg=VGVzdHMgcGFzcw==" "done" Tests pass
 expect "kind and app" "state=blocked:kind=question:app=aider" blocked --kind question --app aider
 expect "kind dropped unless blocked" "state=done" "done" --kind question
 expect "context is a child record" "state=idle:id=context:msg=NjIl" context 62%
+expect "task is a child record" "state=working:id=task/tests" working --id task/tests
+expect "clear a task" "state=clear:id=task/tests" clear --id task/tests
 expect "bad app name dropped" "state=idle" idle --app "my tool"
 
 : >"$ROAR_TTY"
@@ -36,6 +38,16 @@ if sh "$ROOT/bin/roar-status" bogus 2>/dev/null || [ -s "$ROAR_TTY" ]; then
 else
   echo "ok   unknown state is refused"
 fi
+: >"$ROAR_TTY"
+for id in "bad id" /x x/ a//b context; do
+  : >"$ROAR_TTY"
+  if sh "$ROOT/bin/roar-status" working --id "$id" 2>/dev/null || [ -s "$ROAR_TTY" ]; then
+    echo "FAIL id $id is refused"
+    FAILS=$((FAILS + 1))
+  else
+    echo "ok   id $id is refused"
+  fi
+done
 if ROAR_TTY=/nonexistent/tty sh "$ROOT/bin/roar-status" working; then
   echo "ok   no terminal is not an error"
 else

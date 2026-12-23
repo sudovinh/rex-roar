@@ -38,6 +38,22 @@ the feed passed it on. `roar-status clear` removes it along with the status.
 
 An agent can also send it itself: `ESC ] 7501 ; state=idle:id=context:msg=<base64> ESC \`.
 
+## Subagents
+
+The menu shows an agent's helpers under it, as `lead · 3 helpers: 1 blocked, 2 working`,
+and gives one banner when they have all stopped. Rex doesn't record which pane started
+another, so there are two ways to be grouped:
+
+- **Inside one pane:** report each subagent as a child record, beside the agent's own:
+  `roar-status working --id task/tests`, then `done`, `error` or `clear` with the same
+  `--id`. `clear --id` removes it. An agent can send it itself: `ESC ] 7501 ; state=working:id=task/tests ESC \`.
+  No agent we know of does this yet, and no hook config here has been run.
+- **In its own tab or pane:** label it with a **Quiet Panes** pattern, `↳ name` by
+  default, and open it after the agent's tab, or beside its pane. rex-teams does this.
+  In a split tab, the pane you last typed in is taken as the agent.
+  More leading space nests a level deeper. The guess goes wrong if you move the tab or
+  the lead's tab closes.
+
 ## Agents that report on their own
 
 "Seen" means it showed up in rex-roar. "Upstream" means the agent's own changelog, docs or
