@@ -84,6 +84,18 @@ final class TeamsTests: XCTestCase {
         XCTAssertEqual(team.summary, "2 helpers: 1 failed, 1 done", "the summary still says so")
     }
 
+    func testQuietHelpersStillShowTheirTeam() {
+        func quiet(_ id: String, _ state: String) -> Row {
+            var helper = row(id, state, lead: "L")
+            helper.label = "↳ \(id)"
+            return helper
+        }
+        let working = teams([quiet("h1", "working"), quiet("h2", "working")])[0]
+        XCTAssertEqual(working.state(hushing: ["↳"]), "working", "a working helper still counts")
+        let finished = teams([quiet("h1", "done"), quiet("h2", "error")])[0]
+        XCTAssertEqual(finished.state(hushing: ["↳"]), "error", "a lead with nothing else to show keeps its team listed")
+    }
+
     func testAHelperClosedAfterItFinishedDoesNotHoldTheTeam() {
         var watch = TeamWatch()
         _ = watch.observe(teams([row("h1", "done", lead: "L"), row("h2", "working", lead: "L")]))
