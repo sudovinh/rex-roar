@@ -45,10 +45,10 @@ true for the focused pane of the session's active tab. Any of the last six can b
 
 `tasks` are the terminal's other child records with a state, such as subagents: `id`,
 `state`, and `title` and `msg` if sent. A blocked or failed task gives the row its state,
-kind, message and time, unless the root needs you too. So does a task when the root is
-idle, a working one before a finished one. `app` and `pid` stay the root's. `lead` is set
-on a helper pane: the lead's `block_id`, `window_id`, `label`, `tab`, and `focused` (see
-[Teams](#teams)).
+kind, message and time, unless the root needs you too or reported since. So does a task
+when the root is idle, a working one before a finished one, the newest on a tie. `app`
+and `pid` stay the root's. `lead` is set on a helper pane: the lead's `block_id`,
+`window_id`, `label`, `tab`, and `focused` (see [Teams](#teams)).
 
 Rows are sorted: blocked and failed first, then finished, then working.
 
@@ -79,7 +79,8 @@ pane. `TeamWatch` notices when no helper is working or blocked any more, after o
 the last list, counting helpers' helpers. That is one banner, as the lead finishing,
 with the team's summary. A lead that is working or blocked gets none, since its own next
 report says it; nor does a helper leading helpers, a quiet or snoozed lead, one you are
-watching, or one whose own finish is news in the same list.
+watching, or one with news of its own in the same list. Nor does a team shorter than
+**Banners for Finished Turns**, timed from when a helper was first working or blocked.
 
 ## Details
 
