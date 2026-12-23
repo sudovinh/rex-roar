@@ -93,7 +93,7 @@ final class TeamsTests: XCTestCase {
         let working = teams([quiet("h1", "working"), quiet("h2", "working")])[0]
         XCTAssertEqual(working.state(hushing: ["↳"]), "working", "a working helper still counts")
         let finished = teams([quiet("h1", "done"), quiet("h2", "error")])[0]
-        XCTAssertEqual(finished.state(hushing: ["↳"]), "error", "a lead with nothing else to show keeps its team listed")
+        XCTAssertEqual(finished.state(hushing: ["↳"]), "done", "listed under Finished, not Needs You, as the badge says")
     }
 
     func testAHelperClosedAfterItFinishedDoesNotHoldTheTeam() {

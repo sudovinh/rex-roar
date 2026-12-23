@@ -35,13 +35,12 @@ public struct Team: Equatable {
     public var active: Int { states.filter(going).count }
 
     /// The team's most urgent state, the lead's included. Quiet helpers that finished or
-    /// failed don't count, as they don't for the badge, unless nothing else would show.
+    /// failed don't count, as they don't for the badge. A team left with only those is done.
     public func state(hushing patterns: [String] = []) -> String {
         let tasks = (lead.tasks ?? []).map(\.state) + [lead.state]
         let counted = helpers.filter { $0.state == "working" || !hushed($0, patterns) }.map(\.state) + tasks
         let top = counted.min { rank($0) < rank($1) } ?? lead.state
-        guard rank(top) == rank("idle") else { return top }
-        return (helpers.map(\.state) + tasks).min { rank($0) < rank($1) } ?? top
+        return rank(top) == rank("idle") && !helpers.isEmpty ? "done" : top
     }
 
     /// Such as `3 helpers: 1 blocked, 2 working`.
