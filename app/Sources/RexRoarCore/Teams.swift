@@ -83,6 +83,14 @@ public func lookup(_ block: String?, in rows: [Row], _ teams: [Team]) -> Row? {
     rows.first { $0.block_id == block } ?? teams.map(\.lead).first { $0.block_id == block }
 }
 
+/// `row` as a banner about `state` showed it, or nil if it has moved on since. A lead that
+/// reports nothing is announced as `done`, so its stand-in counts as that.
+public func announced(_ row: Row, as state: String?) -> Row? {
+    var row = row
+    if row.state == "idle", state == "done" { row.state = "done" }
+    return row.state == state ? row : nil
+}
+
 /// Notices when a team's helpers have all stopped, to tell you once for the whole team.
 public struct TeamWatch {
     private var active: [String: Int] = [:]

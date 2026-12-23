@@ -457,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             guard let row = lookup(block, in: self.reported, self.crews) else { return }
             switch action {
             // Only what the banner was about: an agent that has moved on isn't snoozed.
-            case "snooze": if row.state == state { self.snooze(row, until: Date() + 3600) }
+            case "snooze": if let row = announced(row, as: state) { self.snooze(row, until: Date() + 3600) }
             case "peek": self.openPeek(row)
             default: self.jump(to: row)
             }
@@ -840,7 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc func snoozeFromMenu(_ sender: NSMenuItem) {
-        guard let row = rows.first(where: { $0.block_id == sender.representedObject as? String }) else { return }
+        guard let row = lookup(sender.representedObject as? String, in: reported, crews) else { return }
         snooze(row, until: snoozeEnd(sender.tag))
     }
 
@@ -892,7 +892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc func jump(_ sender: NSMenuItem) {
-        guard let row = lookup(sender.representedObject as? String, in: rows, teams(rows)) else { return }
+        guard let row = lookup(sender.representedObject as? String, in: reported, crews) else { return }
         jump(to: row)
     }
 

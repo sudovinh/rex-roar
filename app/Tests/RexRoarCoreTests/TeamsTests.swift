@@ -109,6 +109,27 @@ final class TeamsTests: XCTestCase {
         XCTAssertNil(lookup("zz", in: rows, teams(rows)))
     }
 
+    func testSnoozingAStandInLeadsBannerQuietsItsNextOne() {
+        var watch = TeamWatch()
+        _ = watch.observe(teams([row("h1", "working", lead: "L")]))
+        let banner = watch.observe(teams([row("h1", "done", lead: "L")]))[0]
+        let rows = [row("h1", "done", lead: "L")]
+        let found = lookup(banner.block_id, in: rows, teams(rows))!
+        let snoozed = announced(found, as: banner.state)!
+        let now = Date()
+        let snoozes = [snoozeKey(snoozed): now + 3600]
+        _ = watch.observe(teams([row("h1", "working", lead: "L")]))
+        let again = watch.observe(teams([row("h1", "done", lead: "L")]))
+        XCTAssertEqual(again.count, 1)
+        XCTAssertEqual(awake(again, snoozes: snoozes, now: now).count, 0)
+    }
+
+    func testABannerForAnAgentThatMovedOnSnoozesNothing() {
+        XCTAssertNil(announced(row("x", "working"), as: "blocked"))
+        XCTAssertNil(announced(row("x", "blocked"), as: "done"))
+        XCTAssertEqual(announced(row("x", "error"), as: "error")?.state, "error")
+    }
+
     func testATeamFirstSeenFinishedIsNotNews() {
         var watch = TeamWatch()
         XCTAssertEqual(watch.observe(teams([row("h1", "done", lead: "L")])).count, 0)
