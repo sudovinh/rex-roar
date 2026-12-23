@@ -11,7 +11,7 @@ final class TeamsTests: XCTestCase {
         XCTAssertEqual(found[0].helpers.map(\.block_id), ["h1", "h2"])
         XCTAssertEqual(found[0].lead.state, "working", "the lead's own row")
         XCTAssertEqual(found[0].summary, "2 helpers: 1 blocked, 1 working")
-        XCTAssertEqual(found[0].state(), "blocked", "the most urgent of the team")
+        XCTAssertEqual(found[0].state, "blocked", "the most urgent of the team")
     }
 
     func testALeadWithNoStatusStillHeadsItsTeam() {
@@ -73,27 +73,6 @@ final class TeamsTests: XCTestCase {
         var watch = TeamWatch()
         _ = watch.observe(teams([row("h1", "working", lead: "L"), row("h2", "done", lead: "L")]))
         XCTAssertEqual(watch.observe(teams([row("h1", "working", lead: "M"), row("h2", "done", lead: "L")])).count, 0)
-    }
-
-    func testAQuietHelperThatFailedDoesNotMoveItsLead() {
-        var failed = row("h1", "error", lead: "L")
-        failed.label = "↳ tests"
-        let team = teams([failed, row("h2", "done", lead: "L")])[0]
-        XCTAssertEqual(team.state(), "error")
-        XCTAssertEqual(team.state(hushing: ["↳"]), "done", "it doesn't count, so it doesn't move the lead")
-        XCTAssertEqual(team.summary, "2 helpers: 1 failed, 1 done", "the summary still says so")
-    }
-
-    func testQuietHelpersStillShowTheirTeam() {
-        func quiet(_ id: String, _ state: String) -> Row {
-            var helper = row(id, state, lead: "L")
-            helper.label = "↳ \(id)"
-            return helper
-        }
-        let working = teams([quiet("h1", "working"), quiet("h2", "working")])[0]
-        XCTAssertEqual(working.state(hushing: ["↳"]), "working", "a working helper still counts")
-        let finished = teams([quiet("h1", "done"), quiet("h2", "error")])[0]
-        XCTAssertEqual(finished.state(hushing: ["↳"]), "done", "listed under Finished, not Needs You, as the badge says")
     }
 
     func testAHelperClosedAfterItFinishedDoesNotHoldTheTeam() {

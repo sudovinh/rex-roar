@@ -73,8 +73,8 @@ earlier tab that is less indented. A helper pane's is the nearest such pane in i
 tab, before it or else after. Invisible characters don't count toward the indent.
 
 A team is a lead with its helper panes and its own `tasks` (`teams` in `RexRoarCore`).
-The menu shows the lead in the section of the team's most urgent state, quiet helpers
-that finished or failed aside, and its helpers indented under it. A lead with no status still heads its team, and clicking it goes to its
+The menu shows the lead in the section of the team's most urgent state, and its helpers
+indented under it. A lead with no status still heads its team, and clicking it goes to its
 pane. `TeamWatch` notices when no helper is working or blocked any more, after one was in
 the last list and is still there, counting helpers' helpers. One closed or moved to
 another lead didn't finish. That is one banner, as the lead finishing,

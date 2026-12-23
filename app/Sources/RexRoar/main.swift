@@ -676,7 +676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Helpers go under their lead, and a lead that reports nothing still heads its team.
         let top = heads(rows, found)
         for (title, belongs) in groups {
-            let group = top.filter { belongs(teamOf($0)?.state(hushing: panes) ?? $0.state) }
+            let group = top.filter { belongs(teamOf($0)?.state ?? $0.state) }
             guard !group.isEmpty else { continue }
             menu.addItem(.sectionHeader(title: title))
             for row in group { add(row, depth: 0) }
